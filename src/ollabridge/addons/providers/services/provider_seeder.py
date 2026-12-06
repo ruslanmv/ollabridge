@@ -6,6 +6,7 @@ This is the main initialization entry point called from app startup.
 
 from __future__ import annotations
 
+import inspect
 import logging
 import os
 from pathlib import Path
@@ -83,6 +84,10 @@ def _create_adapter(config: ProviderConfig) -> BaseProviderAdapter | None:
         # this the UI can report a provider "connected" while every request
         # it routes goes out unauthenticated.
         api_key = _byok_key(config.kind)
+    if not api_key and config.id != config.kind:
+        # A seeded provider with its own Sources entry (e.g. ``cpu-shard``)
+        # keeps its key under the provider id.
+        api_key = _byok_key(config.id)
     if not api_key:
         logger.info(
             "No API key found for provider %s (env: %s) — "
@@ -111,7 +116,32 @@ def _create_adapter(config: ProviderConfig) -> BaseProviderAdapter | None:
             oauth_audience=config.oauth_audience,
         )
 
-    return adapter_cls(base_url=config.base_url, api_key=api_key)
+    base_url = _base_url(config)
+    if config.timeout_s and "timeout" in inspect.signature(adapter_cls.__init__).parameters:
+        return adapter_cls(base_url=base_url, api_key=api_key, timeout=float(config.timeout_s))
+    return adapter_cls(base_url=base_url, api_key=api_key)
+
+
+def _base_url(config: ProviderConfig) -> str:
+    """The provider's address: ``base_url_env``, then a Sources entry named
+    after the provider, then the seed value."""
+    if config.base_url_env and os.environ.get(config.base_url_env, "").strip():
+        return os.environ[config.base_url_env].strip().rstrip("/")
+    if config.base_url_env:
+        try:
+            from ollabridge.providers_meta import get_record
+
+            record = get_record(config.id)
+            if record is not None and record.base_url:
+                return record.base_url.rstrip("/")
+        except Exception as exc:  # noqa: BLE001 - providers.yaml is optional
+            logger.debug("Sources lookup for %s failed: %s", config.id, exc)
+        if not config.base_url:
+            logger.info(
+                "Provider %s has no base URL — set %s or add it under Sources",
+                config.id, config.base_url_env,
+            )
+    return config.base_url
 
 
 async def seed_providers(
