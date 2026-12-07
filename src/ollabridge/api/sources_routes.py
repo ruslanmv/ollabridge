@@ -221,7 +221,7 @@ async def upsert_source(
         if HEADERS_FIELD in rec.extra:
             apply_extras(rec, {HEADERS_FIELD: format_header_lines(headers)})
 
-    if name in ("azure-openai", "custom", "open_webui") and not rec.base_url:
+    if name in ("azure-openai", "custom", "open_webui", "cpu-shard") and not rec.base_url:
         raise HTTPException(422, "base_url is required for this source")
 
     if body.api_key is not None:

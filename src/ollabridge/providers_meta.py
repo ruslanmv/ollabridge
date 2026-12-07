@@ -249,6 +249,17 @@ PROVIDER_CATALOG: dict[str, ProviderSpec] = {
             ],
         ),
         ProviderSpec(
+            name="cpu-shard",
+            label="CPU Shard LLM (your CPU cluster)",
+            env_var="CPU_SHARD_API_KEY",
+            base_url="",
+            models_path="/v1/models",
+            notes="One open model split across your own CPU hosts "
+            "(https://github.com/ruslanmv/cpu-shard-llm). Set base_url to the "
+            "cluster's API (e.g. https://<owner>-cpu-shard-pipe-0.hf.space) and the "
+            "key to its CPU_MESH_API_KEY; restart, then use model cpu-shard.",
+        ),
+        ProviderSpec(
             name="open_webui",
             label="Open WebUI (compatible)",
             env_var="OPEN_WEBUI_API_KEY",

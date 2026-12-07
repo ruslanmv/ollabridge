@@ -102,6 +102,31 @@ providers:
     tags: [cheap, reasoning, testing]
     notes: "Cheap alternative, not guaranteed free"
 
+  # ── CPU Shard LLM (your own CPU cluster) ──────────────────
+  # One complete open model split across CPU-only hosts (Hugging Face CPU
+  # Spaces, PCs) behind an OpenAI-compatible API:
+  # https://github.com/ruslanmv/cpu-shard-llm
+  # Inert until configured: set CPU_SHARD_BASE_URL and CPU_SHARD_API_KEY, or
+  # add a "CPU Shard LLM" source in the Sources UI, then restart. Reached only
+  # through the `cpu-shard` alias or its model id `cpu-mesh`.
+
+  - id: cpu-shard
+    name: CPU Shard LLM (your CPU cluster)
+    kind: openai_compatible
+    enabled: true
+    tier: secondary
+    category: local
+    priority: 65
+    weight: 5
+    base_url: ""
+    base_url_env: CPU_SHARD_BASE_URL
+    credential_env: CPU_SHARD_API_KEY
+    timeout_s: 600
+    models:
+      - cpu-mesh
+    tags: [local, cpu, self-hosted, open-source, openai-compatible]
+    notes: "Self-hosted CPU cluster from cpu-shard-llm; slow (about 1-4 tok/s), private, no GPU"
+
   # ── Local OllamaBridge Nodes ──────────────────────────────
 
   - id: ollama-node-01

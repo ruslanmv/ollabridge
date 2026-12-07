@@ -31,7 +31,34 @@ Request → Router → Local Ollama / Relay / HomePilot
 | **OpenRouter** | free-flex | Aggregator with many free models |
 | **Hugging Face** | free-lab | Experimental / OSS inference |
 | **DeepSeek** | cheap | Strong reasoning, low cost |
+| **CPU Shard LLM** (your CPU cluster) | local | One open model across your own CPU hosts; alias `cpu-shard` |
 | **Any OpenAI-compatible** | varies | Generic adapter |
+
+### CPU Shard LLM — your own CPU cluster
+
+[CPU Shard LLM](https://github.com/ruslanmv/cpu-shard-llm) runs one complete
+open model split across CPU-only machines — Hugging Face CPU Basic Spaces or
+your own PCs — behind an OpenAI-compatible API. OllaBridge ships it as the
+`cpu-shard` provider and alias; it stays inert until you point it at a cluster.
+
+Either set two environment variables and restart OllaBridge:
+
+```bash
+export CPU_SHARD_BASE_URL=https://OWNER-cpu-shard-pipe-0.hf.space   # or http://192.168.1.10:8090
+export CPU_SHARD_API_KEY=...                                         # the cluster's CPU_MESH_API_KEY
+```
+
+or open **Sources → Add → CPU Shard LLM**, paste the same base URL and key,
+and restart. Then call it:
+
+```python
+client.chat.completions.create(model="cpu-shard", messages=[{"role": "user", "content": "Hello"}])
+```
+
+What to expect:
+- **Speed:** CPU decoding is slow, about 1–4 tokens/s, so the provider carries a 600 s timeout.
+- **Routing:** no other alias lists it, so it answers only when asked for by name, as `cpu-shard` or by its model id `cpu-mesh`.
+- **Precedence:** the environment wins over a Sources entry.
 
 ### Model Aliases
 

@@ -49,7 +49,13 @@ class ProviderConfig(BaseModel):
     priority: int = 50
     weight: int = 10
     base_url: str = ""
+    # Environment variable that, when set, replaces ``base_url``. For providers
+    # whose address belongs to the operator (a self-hosted cluster).
+    base_url_env: Optional[str] = None
     credential_env: Optional[str] = None
+    # Per-request timeout in seconds; ``None`` keeps the adapter default
+    # (120 s). Slow CPU backends need longer.
+    timeout_s: Optional[float] = None
     tags: list[str] = Field(default_factory=list)
     # Concrete model ids this provider is known to serve. When a request names
     # one of these, the router sends it here instead of guessing from the id's
