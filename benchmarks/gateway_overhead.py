@@ -117,8 +117,12 @@ async def main_async(args) -> dict:
     else:
         ollama, model, mode = args.ollama.rstrip("/"), args.model, "ollama"
 
-    direct_body = {"model": model, "messages": PROMPT, "stream": False}
-    gw_body = {"model": model, "messages": PROMPT, "stream": False, "max_tokens": 8}
+    # The same generation cap on both paths: the gateway turns max_tokens into
+    # Ollama's options.num_predict, so the direct call must ask for the same.
+    max_tokens = 8
+    direct_body = {"model": model, "messages": PROMPT, "stream": False,
+                   "options": {"num_predict": max_tokens}}
+    gw_body = {"model": model, "messages": PROMPT, "stream": False, "max_tokens": max_tokens}
     results = {"environment": environment(mode, ollama, model),
                "settings": {"requests": args.requests, "warmup": args.warmup,
                             "concurrency": args.concurrency, "fake_delay_ms": args.fake_delay_ms},

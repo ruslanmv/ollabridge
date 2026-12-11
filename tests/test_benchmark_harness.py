@@ -15,6 +15,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
 
+import _gateway
 import fake_ollama
 import gateway_overhead
 import privacy_check
@@ -69,3 +70,15 @@ def test_percentiles_and_summary():
     assert summary["p50_ms"] == pytest.approx(50.5)
     assert summary["p99_ms"] == pytest.approx(99.01)
     assert gateway_overhead.summarize([])["p50_ms"] is None
+
+
+def test_gateway_state_stays_inside_the_throwaway_home(tmp_path, monkeypatch):
+    """Exported OLLABRIDGE_HOME / DATA_DIR / DATABASE_URL must not leak through."""
+    monkeypatch.setenv("OLLABRIDGE_HOME", "/home/someone/.ollabridge")
+    monkeypatch.setenv("DATA_DIR", "/srv/real-data")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://prod/db")
+    env = _gateway.isolated_env(tmp_path, "http://127.0.0.1:1", "m", "k")
+    for name in ("OLLABRIDGE_HOME", "DATA_DIR"):
+        assert env[name].startswith(str(tmp_path)), name
+    assert env["DATABASE_URL"] == f"sqlite:///{tmp_path / '.ollabridge' / 'ollabridge.sqlite'}"
+    assert env["HOME"] == str(tmp_path)
