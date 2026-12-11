@@ -132,18 +132,19 @@ jobs:
           OLLAMA_BASE_URL: "http://localhost:11434"
           DEFAULT_MODEL: "tinyllama"
         run: |
+          # OllaBridge no longer writes keys to ./.env: give it one explicitly.
+          API_KEY="smoke-$(python -c 'import secrets; print(secrets.token_urlsafe(16))')"
+          export API_KEYS="$API_KEY" AUTH_MODE=required
+
           # Start OllaBridge in background
-          ollabridge start --model tinyllama &
+          ollabridge start --model tinyllama --no-open &
           OLLABRIDGE_PID=$!
 
           # Wait for startup
-          sleep 10
+          for i in $(seq 1 30); do curl -sf http://localhost:11435/health >/dev/null && break; sleep 1; done
 
           # Check health
           curl -f http://localhost:11435/health || exit 1
-
-          # Get API key from .env
-          API_KEY=$(grep "API_KEYS=" .env | cut -d'=' -f2 | cut -d',' -f1)
 
           # Test hello world query
           RESPONSE=$(curl -s -X POST http://localhost:11435/v1/chat/completions \
