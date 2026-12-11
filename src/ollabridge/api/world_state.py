@@ -16,8 +16,10 @@ import logging
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from starlette.responses import JSONResponse
+
+from ollabridge.core.security import require_api_key
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +52,7 @@ async def _find_homepilot_base(app: Any) -> str | None:
     return None
 
 
-@router.post("/v1/world-state/update")
+@router.post("/v1/world-state/update", dependencies=[Depends(require_api_key)])
 async def world_state_relay(request: Request) -> JSONResponse:
     """
     Relay world-state update from VR client to HomePilot.
@@ -75,7 +77,7 @@ async def world_state_relay(request: Request) -> JSONResponse:
     return JSONResponse(status_code=200, content={"ok": True, "relayed": True})
 
 
-@router.post("/world-state/update")
+@router.post("/world-state/update", dependencies=[Depends(require_api_key)])
 async def world_state_relay_legacy(request: Request) -> JSONResponse:
     """Legacy path — WorldStateBridge.js pushes to /world-state/update."""
     base = await _find_homepilot_base(request.app)
@@ -97,7 +99,7 @@ async def world_state_relay_legacy(request: Request) -> JSONResponse:
     return JSONResponse(status_code=200, content={"ok": True, "relayed": True})
 
 
-@router.get("/v1/persona/{persona_id}/motion")
+@router.get("/v1/persona/{persona_id}/motion", dependencies=[Depends(require_api_key)])
 async def motion_plan_relay(persona_id: str, request: Request) -> JSONResponse:
     """
     Relay motion plan polling from VR client to HomePilot.

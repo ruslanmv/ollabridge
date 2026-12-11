@@ -29,7 +29,7 @@ if str(SRC_ROOT) not in sys.path:
 from ollabridge.core import runtime_settings as rts  # noqa: E402
 from ollabridge.core import security  # noqa: E402
 
-VALID_KEY = "dev-key-change-me"  # settings.API_KEYS default
+VALID_KEY = "test-key-0123456789"  # not the public default key, refused off-box
 
 
 class _FakeClient:
