@@ -15,9 +15,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
 
-import fake_ollama  # noqa: E402
-import gateway_overhead  # noqa: E402
-import privacy_check  # noqa: E402
+import fake_ollama
+import gateway_overhead
+import privacy_check
 
 
 def test_canary_is_found_in_text_and_in_a_sqlite_database(tmp_path):

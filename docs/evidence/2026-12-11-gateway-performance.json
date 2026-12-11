@@ -1,0 +1,347 @@
+{
+ "description": "Gateway overhead, fake upstream, 300 requests x 3 trials per version, run back to back on one machine (ECO-021). Per-trial summaries; raw samples are produced by the same command.",
+ "command": "python benchmarks/gateway_overhead.py --fake --requests 300 --warmup 30 --concurrency 1 8",
+ "trials": {
+  "before": [
+   {
+    "git_commit": "81e7f04a2",
+    "python": "3.13.18",
+    "cpu_count": 4,
+    "platform": "Linux-6.18.44-fc-v1523-x86_64-with-glibc2.39",
+    "series": [
+     {
+      "path": "direct",
+      "concurrency": 1,
+      "requests": 300,
+      "ok": 300,
+      "errors": 0,
+      "mean_ms": 1.146,
+      "p50_ms": 1.036,
+      "p95_ms": 1.588,
+      "p99_ms": 2.531,
+      "max_ms": 5.56
+     },
+     {
+      "path": "gateway",
+      "concurrency": 1,
+      "requests": 300,
+      "ok": 300,
+      "errors": 0,
+      "mean_ms": 17.754,
+      "p50_ms": 16.049,
+      "p95_ms": 24.627,
+      "p99_ms": 29.262,
+      "max_ms": 78.918
+     },
+     {
+      "path": "direct",
+      "concurrency": 8,
+      "requests": 300,
+      "ok": 300,
+      "errors": 0,
+      "mean_ms": 14.044,
+      "p50_ms": 12.03,
+      "p95_ms": 28.682,
+      "p99_ms": 32.016,
+      "max_ms": 39.59
+     },
+     {
+      "path": "gateway",
+      "concurrency": 8,
+      "requests": 300,
+      "ok": 300,
+      "errors": 0,
+      "mean_ms": 132.062,
+      "p50_ms": 123.134,
+      "p95_ms": 146.264,
+      "p99_ms": 186.709,
+      "max_ms": 1190.367
+     }
+    ]
+   },
+   {
+    "git_commit": "81e7f04a2",
+    "python": "3.13.18",
+    "cpu_count": 4,
+    "platform": "Linux-6.18.44-fc-v1523-x86_64-with-glibc2.39",
+    "series": [
+     {
+      "path": "direct",
+      "concurrency": 1,
+      "requests": 300,
+      "ok": 300,
+      "errors": 0,
+      "mean_ms": 0.87,
+      "p50_ms": 0.828,
+      "p95_ms": 1.025,
+      "p99_ms": 1.809,
+      "max_ms": 4.227
+     },
+     {
+      "path": "gateway",
+      "concurrency": 1,
+      "requests": 300,
+      "ok": 300,
+      "errors": 0,
+      "mean_ms": 17.322,
+      "p50_ms": 15.831,
+      "p95_ms": 24.512,
+      "p99_ms": 28.197,
+      "max_ms": 77.955
+     },
+     {
+      "path": "direct",
+      "concurrency": 8,
+      "requests": 300,
+      "ok": 300,
+      "errors": 0,
+      "mean_ms": 12.909,
+      "p50_ms": 10.953,
+      "p95_ms": 25.901,
+      "p99_ms": 32.883,
+      "max_ms": 61.349
+     },
+     {
+      "path": "gateway",
+      "concurrency": 8,
+      "requests": 300,
+      "ok": 300,
+      "errors": 0,
+      "mean_ms": 119.509,
+      "p50_ms": 115.105,
+      "p95_ms": 129.946,
+      "p99_ms": 157.694,
+      "max_ms": 1203.885
+     }
+    ]
+   },
+   {
+    "git_commit": "81e7f04a2",
+    "python": "3.13.18",
+    "cpu_count": 4,
+    "platform": "Linux-6.18.44-fc-v1523-x86_64-with-glibc2.39",
+    "series": [
+     {
+      "path": "direct",
+      "concurrency": 1,
+      "requests": 300,
+      "ok": 300,
+      "errors": 0,
+      "mean_ms": 1.093,
+      "p50_ms": 0.996,
+      "p95_ms": 1.517,
+      "p99_ms": 2.08,
+      "max_ms": 6.449
+     },
+     {
+      "path": "gateway",
+      "concurrency": 1,
+      "requests": 300,
+      "ok": 300,
+      "errors": 0,
+      "mean_ms": 18.354,
+      "p50_ms": 16.918,
+      "p95_ms": 26.602,
+      "p99_ms": 33.696,
+      "max_ms": 86.692
+     },
+     {
+      "path": "direct",
+      "concurrency": 8,
+      "requests": 300,
+      "ok": 300,
+      "errors": 0,
+      "mean_ms": 13.133,
+      "p50_ms": 13.177,
+      "p95_ms": 17.003,
+      "p99_ms": 18.001,
+      "max_ms": 21.408
+     },
+     {
+      "path": "gateway",
+      "concurrency": 8,
+      "requests": 300,
+      "ok": 300,
+      "errors": 0,
+      "mean_ms": 135.236,
+      "p50_ms": 130.899,
+      "p95_ms": 165.456,
+      "p99_ms": 183.588,
+      "max_ms": 1134.221
+     }
+    ]
+   }
+  ],
+  "after": [
+   {
+    "git_commit": "f1490b8",
+    "python": "3.13.18",
+    "cpu_count": 4,
+    "platform": "Linux-6.18.44-fc-v1523-x86_64-with-glibc2.39",
+    "series": [
+     {
+      "path": "direct",
+      "concurrency": 1,
+      "requests": 300,
+      "ok": 300,
+      "errors": 0,
+      "mean_ms": 0.729,
+      "p50_ms": 0.671,
+      "p95_ms": 0.903,
+      "p99_ms": 1.706,
+      "max_ms": 5.529
+     },
+     {
+      "path": "gateway",
+      "concurrency": 1,
+      "requests": 300,
+      "ok": 300,
+      "errors": 0,
+      "mean_ms": 6.593,
+      "p50_ms": 6.606,
+      "p95_ms": 8.361,
+      "p99_ms": 9.852,
+      "max_ms": 12.263
+     },
+     {
+      "path": "direct",
+      "concurrency": 8,
+      "requests": 300,
+      "ok": 300,
+      "errors": 0,
+      "mean_ms": 9.952,
+      "p50_ms": 7.965,
+      "p95_ms": 19.284,
+      "p99_ms": 24.204,
+      "max_ms": 25.049
+     },
+     {
+      "path": "gateway",
+      "concurrency": 8,
+      "requests": 300,
+      "ok": 300,
+      "errors": 0,
+      "mean_ms": 37.585,
+      "p50_ms": 35.368,
+      "p95_ms": 47.408,
+      "p99_ms": 87.641,
+      "max_ms": 89.652
+     }
+    ]
+   },
+   {
+    "git_commit": "f1490b8",
+    "python": "3.13.18",
+    "cpu_count": 4,
+    "platform": "Linux-6.18.44-fc-v1523-x86_64-with-glibc2.39",
+    "series": [
+     {
+      "path": "direct",
+      "concurrency": 1,
+      "requests": 300,
+      "ok": 300,
+      "errors": 0,
+      "mean_ms": 0.66,
+      "p50_ms": 0.62,
+      "p95_ms": 0.799,
+      "p99_ms": 1.246,
+      "max_ms": 4.243
+     },
+     {
+      "path": "gateway",
+      "concurrency": 1,
+      "requests": 300,
+      "ok": 300,
+      "errors": 0,
+      "mean_ms": 5.068,
+      "p50_ms": 4.809,
+      "p95_ms": 6.313,
+      "p99_ms": 7.868,
+      "max_ms": 24.881
+     },
+     {
+      "path": "direct",
+      "concurrency": 8,
+      "requests": 300,
+      "ok": 300,
+      "errors": 0,
+      "mean_ms": 10.201,
+      "p50_ms": 10.347,
+      "p95_ms": 14.71,
+      "p99_ms": 15.785,
+      "max_ms": 18.973
+     },
+     {
+      "path": "gateway",
+      "concurrency": 8,
+      "requests": 300,
+      "ok": 300,
+      "errors": 0,
+      "mean_ms": 43.224,
+      "p50_ms": 41.046,
+      "p95_ms": 51.732,
+      "p99_ms": 128.845,
+      "max_ms": 131.634
+     }
+    ]
+   },
+   {
+    "git_commit": "f1490b8",
+    "python": "3.13.18",
+    "cpu_count": 4,
+    "platform": "Linux-6.18.44-fc-v1523-x86_64-with-glibc2.39",
+    "series": [
+     {
+      "path": "direct",
+      "concurrency": 1,
+      "requests": 300,
+      "ok": 300,
+      "errors": 0,
+      "mean_ms": 0.755,
+      "p50_ms": 0.699,
+      "p95_ms": 0.967,
+      "p99_ms": 1.366,
+      "max_ms": 5.345
+     },
+     {
+      "path": "gateway",
+      "concurrency": 1,
+      "requests": 300,
+      "ok": 300,
+      "errors": 0,
+      "mean_ms": 6.153,
+      "p50_ms": 6.092,
+      "p95_ms": 7.839,
+      "p99_ms": 9.48,
+      "max_ms": 10.252
+     },
+     {
+      "path": "direct",
+      "concurrency": 8,
+      "requests": 300,
+      "ok": 300,
+      "errors": 0,
+      "mean_ms": 10.343,
+      "p50_ms": 8.414,
+      "p95_ms": 21.404,
+      "p99_ms": 27.947,
+      "max_ms": 32.679
+     },
+     {
+      "path": "gateway",
+      "concurrency": 8,
+      "requests": 300,
+      "ok": 300,
+      "errors": 0,
+      "mean_ms": 46.721,
+      "p50_ms": 46.089,
+      "p95_ms": 55.737,
+      "p99_ms": 111.932,
+      "max_ms": 117.71
+     }
+    ]
+   }
+  ]
+ },
+ "note": "git_commit was recorded from the benchmark folder rather than the package under test in this run; 'before' ran ultimate 81e7f04 (separate venv), 'after' ran f1490b8. The harness now records the installed package's commit."
+}

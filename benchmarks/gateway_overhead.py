@@ -30,7 +30,7 @@ from pathlib import Path
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _gateway import free_port, gateway  # noqa: E402
+from _gateway import free_port, gateway
 
 PROMPT = [{"role": "user", "content": "Reply with exactly: OK"}]
 
@@ -76,12 +76,22 @@ async def run_series(client: httpx.AsyncClient, url: str, body: dict, headers: d
     return sorted(samples, key=lambda s: s["i"])
 
 
-def environment(mode: str, ollama: str, model: str) -> dict:
+def _code_under_test_commit() -> str | None:
+    """The git commit of the OllaBridge package that is installed and running,
+    not of this benchmark folder (they differ when measuring another version)."""
     try:
-        commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True,
-                                check=False, cwd=Path(__file__).resolve().parent).stdout.strip() or None
-    except OSError:
-        commit = None
+        import ollabridge
+
+        cwd = Path(ollabridge.__file__).resolve().parent
+        out = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True,
+                             check=False, cwd=cwd).stdout.strip()
+        return out or None
+    except (ImportError, OSError):
+        return None
+
+
+def environment(mode: str, ollama: str, model: str) -> dict:
+    commit = _code_under_test_commit()
     try:
         version = metadata.version("ollabridge")
     except metadata.PackageNotFoundError:

@@ -31,8 +31,8 @@ from pathlib import Path
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _gateway import free_port, gateway  # noqa: E402
-from fake_ollama import MODEL, serve  # noqa: E402
+from _gateway import free_port, gateway
+from fake_ollama import MODEL, serve
 
 
 class ProxyTrap:
@@ -92,7 +92,7 @@ def main() -> int:
     env = {"HTTP_PROXY": proxy, "HTTPS_PROXY": proxy, "http_proxy": proxy, "https_proxy": proxy}
     report: dict = {"canary_prefix": canary[:14], "checks": {}}
     try:
-        with gateway(f"http://127.0.0.1:{upstream_port}", MODEL, extra_env=env) as (base, key, home, log):
+        with gateway(f"http://127.0.0.1:{upstream_port}", MODEL, extra_env=env) as (base, key, home, _log):
             r = httpx.post(f"{base}/v1/chat/completions", trust_env=False, timeout=30,
                            headers={"Authorization": f"Bearer {key}"},
                            json={"model": MODEL, "max_tokens": 8,
