@@ -19,6 +19,7 @@ import io
 import json
 import logging
 import os
+import re
 from datetime import date, datetime, timezone
 
 import pytest
@@ -486,7 +487,10 @@ def test_start_rejects_an_unknown_log_level():
 
     result = CliRunner().invoke(cli.app, ["start", "--log-level", "verbose"])
     assert result.exit_code != 0
-    assert "--log-level" in result.output
+    # Rich colours the error on CI runners (GITHUB_ACTIONS forces a terminal),
+    # which splits the option name with escape codes; compare the plain text.
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", result.output)
+    assert "--log-level" in plain
 
 
 # --- helpers ------------------------------------------------------------------------
