@@ -208,7 +208,7 @@ class UsageStore:
         with self._lock, self._connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM usage_events WHERE sync_state = 'pending' "
-                "ORDER BY occurred_at LIMIT ?", (int(limit),),
+                "ORDER BY occurred_at, rowid LIMIT ?", (int(limit),),
             ).fetchall()
         return [dict(r) for r in rows]
 
@@ -230,7 +230,7 @@ class UsageStore:
         clause = f"WHERE {' AND '.join(where)}" if where else ""
         with self._lock, self._connect() as conn:
             rows = conn.execute(
-                f"SELECT * FROM usage_events {clause} ORDER BY occurred_at DESC LIMIT ?",
+                f"SELECT * FROM usage_events {clause} ORDER BY occurred_at DESC, rowid DESC LIMIT ?",
                 [*params, int(limit)],
             ).fetchall()
         return [dict(r) for r in rows]

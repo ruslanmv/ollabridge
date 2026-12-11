@@ -64,6 +64,9 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(osr, "_in_wsl", lambda: False)
     monkeypatch.setattr(osr, "_in_docker", lambda: False)
     monkeypatch.setattr(osr, "_can_sudo_without_password", lambda: False)
+    # A typical Linux box has curl but no package manager the installer uses;
+    # without this the result depended on whether the test machine had curl.
+    monkeypatch.setattr(osr.shutil, "which", lambda name: "/usr/bin/curl" if name == "curl" else None)
     yield
     monkeypatch.setattr(rts, "_cache", None)
 
