@@ -85,6 +85,36 @@ jobs:
         run: |
           CONSTRAINTS=constraints/ci-constraints.txt scripts/clean_install_check.sh dist/*.whl
 
+  benchmark-smoke:
+    name: Benchmark smoke + privacy check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 📦 Install OllaBridge
+        run: |
+          python -m pip install --upgrade pip
+          pip install -c constraints/ci-constraints.txt -e .
+      - name: 🔒 Privacy check (gating)
+        # A canary prompt must not be persisted, and the gateway must make no
+        # outbound connections in local mode (README: no telemetry, no prompt
+        # logging).
+        run: python benchmarks/privacy_check.py --out privacy_check.json
+      - name: ⏱️ Gateway overhead (fake upstream, informational)
+        # Latency on shared runners is noisy, so there is no threshold; the job
+        # fails only if requests error. The raw samples are the artifact.
+        run: python benchmarks/gateway_overhead.py --fake --requests 100 --warmup 10 --concurrency 1 4 --out gateway_overhead.json
+      - name: 📤 Upload raw results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: |
+            privacy_check.json
+            gateway_overhead.json
+
   integration-test:
     name: Integration Test with Ollama
     runs-on: ubuntu-latest
