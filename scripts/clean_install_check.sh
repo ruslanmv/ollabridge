@@ -16,9 +16,15 @@
 set -euo pipefail
 
 TARGET="${1:-source}"
-PORT="${PORT:-11435}"
 WORK="$(mktemp -d)"
-trap 'kill "${SERVER_PID:-0}" 2>/dev/null || true; rm -rf "$WORK"' EXIT
+SERVER_PID=""
+cleanup() {
+  # Only ever signal the server this script started (`kill 0` would hit the
+  # whole process group).
+  if [ -n "$SERVER_PID" ]; then kill "$SERVER_PID" 2>/dev/null || true; fi
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
 export HOME="$WORK/home"; mkdir -p "$HOME"   # no user config leaks in
 
 python3 -m venv "$WORK/venv"
@@ -40,14 +46,21 @@ python -c "import ollabridge.mcp.server as m; assert callable(m.main)"
 echo "console scripts: OK"
 
 cd "$WORK"
+# A free port of our own, so an OllaBridge already running on 11435 cannot
+# answer the checks in place of the freshly installed one.
+PORT="${PORT:-$(python -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')}"
 ollabridge start --no-setup --no-open --port "$PORT" >"$WORK/server.log" 2>&1 &
 SERVER_PID=$!
 for _ in $(seq 1 60); do
+  if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+    echo "the installed server exited during startup:" >&2; tail -20 "$WORK/server.log" >&2; exit 1
+  fi
   if python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:$PORT/health', timeout=2)" 2>/dev/null; then
     break
   fi
   sleep 0.5
 done
+kill -0 "$SERVER_PID" 2>/dev/null || { echo "the installed server is not running" >&2; tail -20 "$WORK/server.log" >&2; exit 1; }
 python - "$PORT" <<'PY'
 import sys, urllib.error, urllib.request
 port = sys.argv[1]
