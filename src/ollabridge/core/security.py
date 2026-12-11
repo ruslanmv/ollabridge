@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import random
 
-from fastapi import Header, HTTPException, Request
+from fastapi import Depends, Header, HTTPException, Request
 from ollabridge.core.logsetup.request_facts import note as note_request
 from ollabridge.core.settings import settings
 
@@ -21,6 +21,21 @@ def set_pairing_manager(mgr) -> None:
 
 def _keys() -> set[str]:
     return {k.strip() for k in (settings.API_KEYS or "").split(",") if k.strip()}
+
+
+#: The shipped placeholder key. It is published in docs and example scripts,
+#: so it only ever authenticates loopback clients.
+DEFAULT_API_KEY = "dev-key-change-me"
+
+#: What ``require_api_key`` returns for a loopback client let in by mode.
+LOCAL_TRUST = "__local_trust__"
+
+
+def _static_key_ok(key: str | None, request: Request) -> bool:
+    """A configured static key, refusing the public default key off-box."""
+    if not key or key not in _keys():
+        return False
+    return key != DEFAULT_API_KEY or _is_loopback(request)
 
 
 def _effective_auth_mode() -> str:
@@ -88,7 +103,7 @@ def require_api_key(
 
     # ── local-trust: loopback clients bypass auth ──────────────────────
     if mode == "local-trust" and _is_loopback(request):
-        return "__local_trust__"
+        return LOCAL_TRUST
 
     # ── Extract candidate key from headers ─────────────────────────────
     key = None
@@ -100,19 +115,19 @@ def require_api_key(
     # ── pairing mode: accept paired tokens AND static keys ─────────────
     if mode == "pairing":
         # Try static keys first (admin always works)
-        if key and key in _keys():
+        if _static_key_ok(key, request):
             return key
         # Try paired-device token
         if key and _pairing_manager and _pairing_manager.validate_token(key):
             return key
         # Loopback fallback for pairing mode too
         if _is_loopback(request):
-            return "__local_trust__"
+            return LOCAL_TRUST
         note_request(reason=_refusal_reason(mode, key))
         raise HTTPException(status_code=401, detail="Invalid or missing API key / pairing token")
 
     # ── required mode (default) ────────────────────────────────────────
-    if not key or key not in _keys():
+    if not _static_key_ok(key, request):
         note_request(reason=_refusal_reason(mode, key))
         raise HTTPException(status_code=401, detail=_missing_key_detail(mode, request))
     return key
@@ -125,3 +140,20 @@ def _refusal_reason(mode: str, key: str | None) -> str:
     if mode == "local-trust":
         reason += " (local-trust exempts loopback clients only)"
     return reason
+
+
+def is_admin_principal(principal: str) -> bool:
+    """True for a static API key or a loopback client let in by mode.
+
+    Paired-device tokens authenticate inference, but must not manage pairing,
+    the cloud link or read the gateway's own keys.
+    """
+    return principal == LOCAL_TRUST or principal in _keys()
+
+
+def require_admin(principal: str = Depends(require_api_key)) -> str:
+    """Admin-only dependency: ``require_api_key`` plus no paired-device tokens."""
+    if not is_admin_principal(principal):
+        raise HTTPException(status_code=403, detail="Admin credentials required")
+    return principal
+

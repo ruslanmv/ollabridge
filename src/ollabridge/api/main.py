@@ -21,7 +21,11 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, model_validator
 
 from ollabridge.core.settings import settings
-from ollabridge.core.security import require_api_key, set_pairing_manager
+from ollabridge.core.security import (
+    is_admin_principal,
+    require_api_key,
+    set_pairing_manager,
+)
 from ollabridge.core.enrollment import create_join_token
 from ollabridge.core import runtime_settings as rts
 from ollabridge.db.database import init_db, session
@@ -1983,6 +1987,10 @@ def create_app() -> FastAPI:
         api_key_masked = (
             api_key[:8] + "..." + api_key[-4:] if len(api_key) > 12 else api_key
         )
+        # Only an admin principal may read the gateway's own key; a paired
+        # device sees the masked form.
+        if not is_admin_principal(_key):
+            api_key = api_key_masked
 
         model_names: list[str] = []
         try:

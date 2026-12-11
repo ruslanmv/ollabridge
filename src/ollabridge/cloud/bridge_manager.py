@@ -449,6 +449,10 @@ class CloudBridgeManager:
         if attempt_id:
             headers["X-OllaBridge-Attempt-Id"] = str(attempt_id)
 
+        # The relay answers with one JSON reply, so ask the gateway for one:
+        # a relayed stream:true would come back as SSE and fail to parse.
+        payload["stream"] = False
+
         # Use local-trust or first API key
         keys = settings.API_KEYS.split(",")
         if keys and keys[0].strip():
