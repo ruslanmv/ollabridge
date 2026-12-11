@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import math
@@ -8,6 +9,7 @@ import re
 import time
 import uuid
 from collections import deque
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -62,6 +64,11 @@ def _log_request(request: Request, *, model: str | None, latency_ms: int, ok: bo
             s.commit()
     except Exception as exc:  # noqa: BLE001 - telemetry is best-effort
         log.warning("request log write failed (%s): %s", type(exc).__name__, exc)
+
+
+async def _log_request_async(request: Request, *, model: str | None, latency_ms: int, ok: bool) -> None:
+    """``_log_request`` in a worker thread, so the event loop never waits on the database."""
+    await asyncio.to_thread(_log_request, request, model=model, latency_ms=latency_ms, ok=ok)
 
 
 def _upstream_http_error(exc: Exception) -> HTTPException:
@@ -780,6 +787,13 @@ def create_app() -> FastAPI:
             yield
         finally:
             usage_sync.cancel()
+            # Release the pooled connections to Ollama (providers/ollama_client.py).
+            from ollabridge.providers.ollama_client import aclose_shared_client
+
+            try:
+                await aclose_shared_client()
+            except Exception:  # shutdown must not fail on cleanup
+                log.debug("closing the Ollama client failed", exc_info=True)
             log.info("Shutting down", extra={"uptime": format_duration(time.monotonic() - started)})
 
     app = FastAPI(title=settings.APP_NAME, lifespan=_lifespan)
@@ -793,42 +807,57 @@ def create_app() -> FastAPI:
     # carries the CORS headers that let the page read the 429.
     from ollabridge.core import rate_limits
 
-    @app.middleware("http")
-    async def _inbound_rate_limit(request: Request, call_next):
-        if request.method == "POST" and request.url.path.startswith("/v1/"):
-            limit = rate_limits.current().inbound
-            if limit.enabled:
-                bucket, label = rate_limits.client_identity(
-                    request.client.host if request.client else None,
-                    request.headers.get("x-api-key"),
-                    request.headers.get("authorization"),
-                )
-                wait = rate_limits.INBOUND.hit(bucket, limit.requests_per_minute, label=label)
-                if wait is not None:
-                    retry_after = max(1, math.ceil(wait))
-                    note_request(reason=f"inbound rate limit ({limit.requests_per_minute}/minute)")
-                    return JSONResponse(
-                        status_code=429,
-                        content={
-                            "detail": {
-                                "error": {
-                                    "message": (
-                                        f"OllaBridge's own request limit for this client "
-                                        f"({limit.requests_per_minute}/minute) was reached. "
-                                        f"Try again in {retry_after}s."
-                                    ),
-                                    "type": "rate_limit_error",
-                                    "code": "rate_limited",
-                                }
-                            }
-                        },
-                        headers={
-                            "Retry-After": str(retry_after),
-                            "X-RateLimit-Limit": str(limit.requests_per_minute),
-                            "X-RateLimit-Remaining": "0",
-                        },
+    # Pure ASGI middleware, not ``@app.middleware("http")``: each of those runs
+    # the request through BaseHTTPMiddleware, which adds a task group and a
+    # memory stream per request (Starlette recommends pure ASGI for hot paths).
+    class _InboundRateLimit:
+        def __init__(self, inner):
+            self.app = inner
+
+        async def __call__(self, scope, receive, send):
+            if (
+                scope["type"] == "http"
+                and scope.get("method") == "POST"
+                and scope.get("path", "").startswith("/v1/")
+            ):
+                limit = rate_limits.current().inbound
+                if limit.enabled:
+                    request = Request(scope)
+                    bucket, label = rate_limits.client_identity(
+                        request.client.host if request.client else None,
+                        request.headers.get("x-api-key"),
+                        request.headers.get("authorization"),
                     )
-        return await call_next(request)
+                    wait = rate_limits.INBOUND.hit(bucket, limit.requests_per_minute, label=label)
+                    if wait is not None:
+                        retry_after = max(1, math.ceil(wait))
+                        note_request(reason=f"inbound rate limit ({limit.requests_per_minute}/minute)")
+                        response = JSONResponse(
+                            status_code=429,
+                            content={
+                                "detail": {
+                                    "error": {
+                                        "message": (
+                                            f"OllaBridge's own request limit for this client "
+                                            f"({limit.requests_per_minute}/minute) was reached. "
+                                            f"Try again in {retry_after}s."
+                                        ),
+                                        "type": "rate_limit_error",
+                                        "code": "rate_limited",
+                                    }
+                                }
+                            },
+                            headers={
+                                "Retry-After": str(retry_after),
+                                "X-RateLimit-Limit": str(limit.requests_per_minute),
+                                "X-RateLimit-Remaining": "0",
+                            },
+                        )
+                        await response(scope, receive, send)
+                        return
+            await self.app(scope, receive, send)
+
+    app.add_middleware(_InboundRateLimit)
 
     origins = _parse_origins(settings.CORS_ORIGINS)
     app.add_middleware(
@@ -844,31 +873,61 @@ def create_app() -> FastAPI:
     # Trace records hold routing metadata only — never prompt content.
     from ollabridge.tracing.store import new_request_id
 
-    @app.middleware("http")
-    async def _request_id_middleware(request: Request, call_next):
-        rid = (request.headers.get("x-request-id") or "").strip() or new_request_id()
-        request.state.request_id = rid
-        # Every line logged while this request runs carries req=<id>, so a
-        # failover warning deep in the router joins up with its request.
-        with log_context(request_id=rid):
-            response = await call_next(request)
-        response.headers["X-Request-ID"] = rid
-        return response
+    class _RequestIdMiddleware:
+        def __init__(self, inner):
+            self.app = inner
+
+        async def __call__(self, scope, receive, send):
+            if scope["type"] != "http":
+                await self.app(scope, receive, send)
+                return
+            incoming = ""
+            for name, value in scope.get("headers") or []:
+                if name == b"x-request-id":
+                    incoming = value.decode("latin-1").strip()
+                    break
+            rid = incoming or new_request_id()
+            scope.setdefault("state", {})["request_id"] = rid  # request.state.request_id
+            header = rid.encode("latin-1", "replace")
+
+            async def send_with_id(message):
+                if message["type"] == "http.response.start":
+                    headers = [(k, v) for k, v in message.get("headers", []) if k.lower() != b"x-request-id"]
+                    headers.append((b"x-request-id", header))
+                    message = {**message, "headers": headers}
+                await send(message)
+
+            # Every line logged while this request runs carries req=<id>, so a
+            # failover warning deep in the router joins up with its request.
+            with log_context(request_id=rid):
+                await self.app(scope, receive, send_with_id)
+
+    app.add_middleware(_RequestIdMiddleware)
 
     # Request size limit: reject oversized bodies up front (default 10 MiB,
     # override with MAX_REQUEST_BYTES; 0 disables the check).
     max_body = int(os.environ.get("MAX_REQUEST_BYTES", str(10 * 1024 * 1024)))
 
-    @app.middleware("http")
-    async def _request_size_limit(request: Request, call_next):
-        if max_body > 0:
-            length = request.headers.get("content-length")
-            if length and length.isdigit() and int(length) > max_body:
-                return JSONResponse(
-                    status_code=413,
-                    content={"detail": f"request body exceeds {max_body} bytes"},
-                )
-        return await call_next(request)
+    class _RequestSizeLimit:
+        def __init__(self, inner):
+            self.app = inner
+
+        async def __call__(self, scope, receive, send):
+            if scope["type"] == "http" and max_body > 0:
+                for name, value in scope.get("headers") or []:
+                    if name == b"content-length":
+                        length = value.decode("latin-1")
+                        if length.isdigit() and int(length) > max_body:
+                            response = JSONResponse(
+                                status_code=413,
+                                content={"detail": f"request body exceeds {max_body} bytes"},
+                            )
+                            await response(scope, receive, send)
+                            return
+                        break
+            await self.app(scope, receive, send)
+
+    app.add_middleware(_RequestSizeLimit)
 
     # One access line per request, at the level it deserves (see
     # api/request_log.py). Added after the other middleware, so it is the
@@ -877,8 +936,13 @@ def create_app() -> FastAPI:
 
     app.add_middleware(RequestLogMiddleware)
 
-    def _record_trace(request: Request, **fields: Any) -> None:
-        """Best-effort metadata-only trace; failures never affect the request."""
+    def _prepare_trace(request: Request, **fields: Any) -> Callable[[], None]:
+        """Build this request's trace and usage records and return the writer.
+
+        Everything that reads the request or its context runs here, on the
+        event loop; the returned callable only does the SQLite writes, so it
+        can run in a worker thread (see ``_record_trace_async``).
+        """
         requested, resolved = fields.get("requested_model"), fields.get("resolved_model")
         # Not fallback_used: the trace sets it whenever the provider add-on is
         # loaded and local Ollama answered, even if no provider was a candidate.
@@ -890,26 +954,45 @@ def create_app() -> FastAPI:
             tokens_out=fields.get("tokens_out"),
             error=fields.get("error_category"),
         )
+        trace = None
         try:
-            from ollabridge.tracing import TraceRecord, get_trace_store
+            from ollabridge.tracing import TraceRecord
 
             rid = getattr(request.state, "request_id", "") or new_request_id()
-            get_trace_store().record(
-                TraceRecord(
-                    request_id=rid,
-                    path=str(request.url.path),
-                    client_type=request.headers.get("x-client-type") or None,
-                    cloud_relay=request.headers.get("x-ollabridge-relay") == "1",
-                    **fields,
-                )
+            trace = TraceRecord(
+                request_id=rid,
+                path=str(request.url.path),
+                client_type=request.headers.get("x-client-type") or None,
+                cloud_relay=request.headers.get("x-ollabridge-relay") == "1",
+                **fields,
             )
         except Exception:  # pragma: no cover - tracing must never break serving
-            log.debug("trace recording failed", exc_info=True)
-        # Usage ledger (additive; usage/capture.py). Best-effort like the
-        # trace above: it never raises and never affects the response.
-        from ollabridge.usage.capture import record_from_trace
+            log.debug("trace building failed", exc_info=True)
+        # Usage ledger (additive; usage/capture.py). Best-effort like the trace.
+        from ollabridge.usage.capture import build_event_from_trace, store_event
 
-        record_from_trace(request, fields)
+        event = build_event_from_trace(request, fields)
+
+        def write() -> None:
+            if trace is not None:
+                try:
+                    from ollabridge.tracing import get_trace_store
+
+                    get_trace_store().record(trace)
+                except Exception:  # pragma: no cover - tracing must never break serving
+                    log.debug("trace recording failed", exc_info=True)
+            if event is not None:
+                store_event(event)
+
+        return write
+
+    def _record_trace(request: Request, **fields: Any) -> None:
+        """Best-effort metadata-only trace; failures never affect the request."""
+        _prepare_trace(request, **fields)()
+
+    async def _record_trace_async(request: Request, **fields: Any) -> None:
+        """``_record_trace`` without blocking the event loop on SQLite."""
+        await asyncio.to_thread(_prepare_trace(request, **fields))
 
     app.state.record_trace = _record_trace
 
@@ -1610,7 +1693,7 @@ def create_app() -> FastAPI:
 
             latency = int((time.time() - t0) * 1000)
 
-            _log_request(request, model=model, latency_ms=latency, ok=True)
+            await _log_request_async(request, model=model, latency_ms=latency, ok=True)
 
             _record_flow_event(
                 app,
@@ -1622,7 +1705,7 @@ def create_app() -> FastAPI:
                 completion_tokens_est=_estimate_tokens(content),
             )
 
-            _record_trace(
+            await _record_trace_async(
                 request,
                 requested_model=req.model or None,
                 resolved_model=model,
@@ -1704,7 +1787,7 @@ def create_app() -> FastAPI:
 
         except Exception as e:
             latency = int((time.time() - t0) * 1000)
-            _log_request(request, model=model, latency_ms=latency, ok=False)
+            await _log_request_async(request, model=model, latency_ms=latency, ok=False)
 
             _record_flow_event(
                 app,
@@ -1716,7 +1799,7 @@ def create_app() -> FastAPI:
                 completion_tokens_est=0,
             )
 
-            _record_trace(
+            await _record_trace_async(
                 request,
                 requested_model=req.model or None,
                 resolved_model=model,
@@ -1811,7 +1894,7 @@ def create_app() -> FastAPI:
                 vec = await ollama_embed(model=model, text=req.input)
 
             latency = int((time.time() - t0) * 1000)
-            _log_request(request, model=model, latency_ms=latency, ok=True)
+            await _log_request_async(request, model=model, latency_ms=latency, ok=True)
 
             _record_flow_event(
                 app,
@@ -1823,7 +1906,7 @@ def create_app() -> FastAPI:
                 completion_tokens_est=0,
             )
 
-            _record_trace(
+            await _record_trace_async(
                 request,
                 requested_model=req.model or None,
                 resolved_model=model,
@@ -1841,7 +1924,7 @@ def create_app() -> FastAPI:
 
         except Exception as e:
             latency = int((time.time() - t0) * 1000)
-            _log_request(request, model=model, latency_ms=latency, ok=False)
+            await _log_request_async(request, model=model, latency_ms=latency, ok=False)
 
             _record_flow_event(
                 app,
@@ -1853,7 +1936,7 @@ def create_app() -> FastAPI:
                 completion_tokens_est=0,
             )
 
-            _record_trace(
+            await _record_trace_async(
                 request,
                 requested_model=req.model or None,
                 resolved_model=model,

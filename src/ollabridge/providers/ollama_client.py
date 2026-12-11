@@ -7,7 +7,9 @@ chat, embeddings and model listing actually talk to (the same address that
 """
 from __future__ import annotations
 
+import asyncio
 import logging
+import weakref
 
 import httpx
 from tenacity import retry, stop_after_attempt, wait_exponential
@@ -47,7 +49,34 @@ def _join(base: str, path: str) -> str:
 
 def _client(timeout: float) -> httpx.AsyncClient:
     """The one place that builds the HTTP client (tests inject a transport here)."""
-    return httpx.AsyncClient(timeout=timeout)
+    return httpx.AsyncClient(
+        timeout=timeout,
+        limits=httpx.Limits(max_connections=100, max_keepalive_connections=32),
+    )
+
+
+# One pooled client per event loop. Building a client per request cost a
+# fresh SSL context (CA bundle load) and a new TCP connection every time:
+# about half the gateway's CPU under concurrent load. Keyed by loop so tests
+# that call asyncio.run() repeatedly never reuse a client bound to a closed loop.
+_shared: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient] = weakref.WeakKeyDictionary()
+_DEFAULT_TIMEOUT = 120.0
+
+
+def _get_client() -> httpx.AsyncClient:
+    loop = asyncio.get_running_loop()
+    client = _shared.get(loop)
+    if client is None or client.is_closed:
+        client = _client(_DEFAULT_TIMEOUT)
+        _shared[loop] = client
+    return client
+
+
+async def aclose_shared_client() -> None:
+    """Close this loop's pooled client (call on application shutdown)."""
+    client = _shared.pop(asyncio.get_running_loop(), None)
+    if client is not None:
+        await client.aclose()
 
 
 # Connection-level failures: nothing answered at the address. Anything else
@@ -62,10 +91,9 @@ _CONNECT_FAILURES = (httpx.ConnectError, httpx.ConnectTimeout)
     reraise=True,  # surface the real exception, not RetryError[<Future ...>]
 )
 async def _post_json(base: str, path: str, payload: dict, timeout: float) -> dict:
-    async with _client(timeout) as client:
-        r = await client.post(_join(base, path), json=payload)
-        r.raise_for_status()
-        return r.json()
+    r = await _get_client().post(_join(base, path), json=payload, timeout=timeout)
+    r.raise_for_status()
+    return r.json()
 
 
 async def _post(path: str, payload: dict, timeout: float = 120) -> dict:
@@ -123,14 +151,13 @@ async def list_models() -> list[str]:
     monitor, which logs the address once per outage (plus reminders) rather
     than on every dashboard poll."""
     base = base_url()
-    async with _client(15) as client:
-        try:
-            r = await client.get(_join(base, "/api/tags"))
-            r.raise_for_status()
-            data = r.json()
-        except Exception as exc:  # noqa: BLE001 - listing is best-effort
-            _reachability.failure(base, exc)
-            return []
+    try:
+        r = await _get_client().get(_join(base, "/api/tags"), timeout=15)
+        r.raise_for_status()
+        data = r.json()
+    except Exception as exc:  # noqa: BLE001 - listing is best-effort
+        _reachability.failure(base, exc)
+        return []
     _reachability.success(base)
     models: list[str] = []
     for m in data.get("models", []) or []:
