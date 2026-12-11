@@ -13,6 +13,7 @@ Or via Makefile:
 """
 
 import os
+import secrets
 import subprocess
 import time
 from pathlib import Path
@@ -22,6 +23,9 @@ import pytest
 
 # Test configuration
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+# The gateway requires an API key. OllaBridge no longer writes keys to ./.env,
+# so the tests hand the server a key of their own instead of reading one.
+API_KEY = os.getenv("OLLABRIDGE_TEST_API_KEY") or f"it-{secrets.token_urlsafe(16)}"
 OLLABRIDGE_PORT = int(os.getenv("OLLABRIDGE_PORT", "11435"))
 OLLABRIDGE_BASE_URL = f"http://localhost:{OLLABRIDGE_PORT}"
 TEST_MODEL = os.getenv("DEFAULT_MODEL", "tinyllama")
@@ -57,14 +61,8 @@ def ollabridge_server(check_ollama):
     env["DEFAULT_MODEL"] = TEST_MODEL
     env["PORT"] = str(OLLABRIDGE_PORT)
 
-    # Read API key from .env file
-    env_file = Path(".env")
-    if env_file.exists():
-        content = env_file.read_text()
-        for line in content.splitlines():
-            if line.startswith("API_KEYS="):
-                env["API_KEYS"] = line.split("=", 1)[1].strip()
-                break
+    env["API_KEYS"] = API_KEY
+    env["AUTH_MODE"] = "required"
 
     process = subprocess.Popen(
         ["ollabridge", "start", "--model", TEST_MODEL, "--port", str(OLLABRIDGE_PORT)],
@@ -101,17 +99,8 @@ def ollabridge_server(check_ollama):
 
 @pytest.fixture
 def api_key(ollabridge_server):
-    """Get API key from .env file."""
-    env_file = Path(".env")
-    if env_file.exists():
-        content = env_file.read_text()
-        for line in content.splitlines():
-            if line.startswith("API_KEYS="):
-                keys = line.split("=", 1)[1].strip()
-                return keys.split(",")[0].strip()
-
-    # Default key for testing
-    return "test-key-12345"
+    """The key the test server was started with."""
+    return API_KEY
 
 
 class TestOllaBridgeIntegration:
@@ -124,9 +113,12 @@ class TestOllaBridgeIntegration:
 
         data = response.json()
         assert data["status"] == "ok"
-        assert "ollama_base_url" in data
         assert "default_model" in data
         assert "detail" in data
+        # The internal Ollama URL is deliberately not exposed here any more;
+        # the runtime's reachability is reported instead.
+        assert "ollama_base_url" not in data
+        assert "local_runtime" in data
 
     def test_hello_world_chat(self, ollabridge_server, api_key):
         """Test simple hello world chat completion."""
@@ -170,15 +162,23 @@ class TestOllaBridgeIntegration:
                     {"role": "user", "content": "What is 2+2? Reply with just the number."}
                 ],
                 "max_tokens": 10,
+                "temperature": 0,
             },
             timeout=60.0,
         )
 
         assert response.status_code == 200
 
+        # The gateway's contract: a well-formed completion carrying the model's
+        # text. Whether a 1B model (tinyllama) gets 2+2 right is not something
+        # OllaBridge controls; on CI it answered "Yes, I can help you with the
+        # answer to", so asserting "4" tested the model, not the gateway.
         data = response.json()
-        content = data["choices"][0]["message"]["content"]
-        assert "4" in content
+        choice = data["choices"][0]
+        assert choice["message"]["role"] == "assistant"
+        content = choice["message"]["content"]
+        assert isinstance(content, str) and content.strip()
+        assert data.get("model")
         print(f"\n✓ Math test response: {content}")
 
     def test_embeddings(self, ollabridge_server, api_key):

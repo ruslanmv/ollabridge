@@ -28,7 +28,7 @@ Feature requests are welcome! Please open an issue with:
 
 We actively welcome pull requests:
 
-1. **Fork the repo** and create your branch from `main`
+1. **Fork the repo** and create your branch from `ultimate` (development); open the PR against `ultimate`. `master` is production and changes only through maintainer releases from `ultimate`
 2. **Make your changes** and add tests if applicable
 3. **Ensure tests pass** by running `pytest`
 4. **Follow the code style** (we use `black` and `ruff`)
@@ -42,16 +42,45 @@ We actively welcome pull requests:
 git clone https://github.com/YOUR_USERNAME/ollabridge.git
 cd ollabridge
 
-# Install in development mode
-pip install -e ".[dev]"
+# Install in development mode, with the same pinned versions as CI
+pip install -c constraints/ci-constraints.txt -e ".[dev]"
 
-# Run tests
-pytest
+# Run the unit tests (integration tests need a running Ollama)
+pytest tests/ --ignore=tests/integration/
 
 # Format code
 black src/
 ruff check src/ --fix
 ```
+
+#### Verify a clean install
+
+CI installs the built wheel into a fresh virtualenv on Python 3.10, 3.11 and
+3.12 and runs the quickstart without Ollama or any account. You can run the
+same check locally:
+
+```bash
+python -m pip install build && python -m build
+CONSTRAINTS=constraints/ci-constraints.txt scripts/clean_install_check.sh dist/*.whl
+scripts/clean_install_check.sh pypi      # the published release, as a user gets it
+```
+
+#### Updating pinned dependencies
+
+`constraints/ci-constraints.txt` pins the versions CI tests with;
+`pyproject.toml` keeps open ranges for users. To refresh the pins, resolve on
+the oldest supported Python and confirm the suite on every supported version:
+
+```bash
+python3.10 -m venv /tmp/pin && /tmp/pin/bin/pip install ".[dev]"
+/tmp/pin/bin/pip freeze --exclude ollabridge > /tmp/freeze.txt
+# Keep the header of constraints/ci-constraints.txt, replace the pins, and
+# keep the `; python_version < "3.11"` markers on backports.asyncio.runner,
+# exceptiongroup and tomli. Then run the unit tests on 3.10, 3.11 and 3.12.
+```
+
+CI also runs the suite against the latest versions on Python 3.12, so an
+upstream release that breaks OllaBridge shows up before the pins move.
 
 #### Code Style
 
