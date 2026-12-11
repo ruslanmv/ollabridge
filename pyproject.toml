@@ -57,6 +57,10 @@ dependencies = [
   "pyyaml>=6.0",
   "rich>=13.7",
   "slowapi",
+  # httpcore imports sniffio on every request to detect the async library;
+  # newer anyio no longer installs it, and a failing import is retried (with
+  # filesystem lookups) each time. Installing it makes that a cached import.
+  "sniffio>=1.3",
   "sqlalchemy",
   "sqlmodel",
   "tenacity>=8.2",
