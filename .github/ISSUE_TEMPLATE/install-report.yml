@@ -1,0 +1,80 @@
+name: Install report
+description: Tried OllaBridge? Tell us how it went, whether it worked or not.
+title: "[Install report] "
+labels: ["install-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for trying OllaBridge. A short report helps more than a star, and a report of something that **worked** is just as useful as one that failed. Steps: [docs/TRY_IT.md](https://github.com/ruslanmv/ollabridge/blob/master/docs/TRY_IT.md).
+
+        **Do not paste API keys, tokens, prompts or other private data.** Replace them with `***`.
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options:
+        - It worked
+        - It worked after a workaround (please describe)
+        - It did not work
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: OllaBridge version
+      description: Output of `pip show ollabridge` (the Version line), or the commit if from source.
+      placeholder: "0.1.9"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: "Ubuntu 24.04 / macOS 15 / Windows 11"
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python version
+      description: Output of `python --version`.
+      placeholder: "3.12.3"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install it?
+      options:
+        - pip install ollabridge (PyPI)
+        - From source (make install)
+        - Other (please describe)
+    validations:
+      required: true
+  - type: checkboxes
+    id: steps
+    attributes:
+      label: Which steps did you complete?
+      options:
+        - label: "`ollabridge start` started and printed an API key"
+        - label: "`curl http://localhost:11435/health` answered"
+        - label: A chat completion through `http://localhost:11435/v1` answered
+        - label: "Optional: `ollabridge login` paired with OllaBridge Cloud"
+        - label: "Optional: the model answered from another device through the cloud relay"
+  - type: input
+    id: hardware
+    attributes:
+      label: Hardware and model (optional)
+      placeholder: "RTX 4070 12 GB, llama3.1:8b"
+  - type: textarea
+    id: doctor
+    attributes:
+      label: "`ollabridge doctor` output (optional)"
+      description: Remove any key or token before pasting.
+      render: text
+  - type: textarea
+    id: notes
+    attributes:
+      label: What happened, and what was confusing?
+      description: Errors, surprises, missing steps, or anything that took longer than expected.
