@@ -389,6 +389,12 @@ class CloudBridgeManager:
 
         log.info("Cloud request %s: op=%s model=%s", req_id, op, payload.get("model"))
 
+        if op == "chat" and payload.get("stream"):
+            # The cloud only asks for a stream when this device advertised the
+            # "stream" capability; the answer goes back as delta/done frames.
+            await self._stream_chat(ws, req_id, payload)
+            return
+
         try:
             if op == "chat":
                 result = await self._forward_chat(payload)
@@ -426,11 +432,15 @@ class CloudBridgeManager:
         except Exception as exc:
             log.error("Failed to send response for %s: %s", req_id, exc)
 
-    async def _forward_chat(self, payload: dict) -> dict:
-        """Route chat to local OllaBridge gateway (which handles Ollama + HomePilot)."""
+    @staticmethod
+    def _relay_headers(payload: dict) -> dict[str, str]:
+        """Headers for a cloud-relayed call to the local gateway.
+
+        Pops the relay-only fields (``client_type``, ``attempt_id``) off
+        ``payload`` so they never reach the model.
+        """
         from ollabridge.core.settings import settings
 
-        gateway_url = f"http://127.0.0.1:{settings.PORT}"
         # X-OllaBridge-Relay marks the request as cloud-relayed so the
         # gateway's trace records show cloud_relay=true.
         headers: dict[str, str] = {
@@ -449,14 +459,21 @@ class CloudBridgeManager:
         if attempt_id:
             headers["X-OllaBridge-Attempt-Id"] = str(attempt_id)
 
-        # The relay answers with one JSON reply, so ask the gateway for one:
-        # a relayed stream:true would come back as SSE and fail to parse.
-        payload["stream"] = False
-
         # Use local-trust or first API key
         keys = settings.API_KEYS.split(",")
         if keys and keys[0].strip():
             headers["X-API-Key"] = keys[0].strip()
+        return headers
+
+    async def _forward_chat(self, payload: dict) -> dict:
+        """Route chat to local OllaBridge gateway (which handles Ollama + HomePilot)."""
+        from ollabridge.core.settings import settings
+
+        gateway_url = f"http://127.0.0.1:{settings.PORT}"
+        headers = self._relay_headers(payload)
+        # The relay answers with one JSON reply, so ask the gateway for one:
+        # a relayed stream:true would come back as SSE and fail to parse.
+        payload["stream"] = False
 
         async with httpx.AsyncClient(timeout=180.0) as client:
             resp = await client.post(
@@ -466,6 +483,71 @@ class CloudBridgeManager:
             )
             resp.raise_for_status()
             return resp.json()
+
+    async def _stream_chat(self, ws: Any, req_id: str, payload: dict) -> None:
+        """Stream a cloud-relayed chat back as ``delta`` / ``done`` frames.
+
+        Reads the local gateway's SSE answer and forwards each piece as it
+        arrives (obrelay/1 framing, ECO-004 §6.3). A failure before or during
+        the answer is sent as one ``error`` frame, so the cloud can end the
+        client's stream with ``stream_interrupted`` instead of waiting.
+        """
+        from ollabridge.core.settings import settings
+
+        gateway_url = f"http://127.0.0.1:{settings.PORT}"
+        headers = self._relay_headers(payload)
+        payload["stream"] = True
+        finish_reason = "stop"
+        usage = None
+
+        async def send(frame: dict) -> None:
+            await ws.send(json.dumps(frame))
+
+        try:
+            async with httpx.AsyncClient(timeout=180.0) as client, client.stream(
+                "POST", f"{gateway_url}/v1/chat/completions", json=payload, headers=headers
+            ) as resp:
+                if resp.status_code != 200:
+                    body = (await resp.aread()).decode("utf-8", "replace")
+                    await send({"type": "error", "id": req_id, "code": "upstream_error",
+                                "message": f"HTTP {resp.status_code}: {body[:300]}"})
+                    return
+                async for line in resp.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if data == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(data)
+                    except json.JSONDecodeError:
+                        continue
+                    if chunk.get("error"):
+                        await send({"type": "error", "id": req_id, "code": "upstream_error",
+                                    "message": str(chunk["error"])[:300]})
+                        return
+                    usage = chunk.get("usage") or usage
+                    for choice in chunk.get("choices") or []:
+                        delta = choice.get("delta") or {}
+                        frame: dict[str, Any] = {"type": "delta", "id": req_id}
+                        if delta.get("content"):
+                            frame["content"] = delta["content"]
+                        if delta.get("tool_calls"):
+                            frame["tool_calls"] = delta["tool_calls"]
+                        if len(frame) > 2:
+                            await send(frame)
+                        if choice.get("finish_reason"):
+                            finish_reason = choice["finish_reason"]
+            done: dict[str, Any] = {"type": "done", "id": req_id, "finish_reason": finish_reason}
+            if usage:
+                done["usage"] = usage
+            await send(done)
+        except Exception as exc:  # noqa: BLE001 - every failure must end the stream
+            log.error("Cloud stream %s failed: %s", req_id, exc)
+            try:
+                await send({"type": "error", "id": req_id, "code": "device_error", "message": str(exc)[:300]})
+            except Exception as send_exc:  # noqa: BLE001
+                log.error("Failed to send stream error for %s: %s", req_id, send_exc)
 
     async def _fetch_media(self, payload: dict) -> dict:
         """Fetch media from local HomePilot and return as base64.
@@ -582,7 +664,7 @@ class CloudBridgeManager:
                         # richer local policy (allowed_apps / allow_routing)
                         # rather than re-deriving it from the flat name list.
                         "published_models": manifest,
-                        "capabilities": ["chat", "models", "media_fetch"],
+                        "capabilities": ["chat", "stream", "models", "media_fetch"],
                         "client_version": "ollabridge-gateway-1.0",
                         "platform": sys.platform,
                     }
@@ -673,7 +755,7 @@ class CloudBridgeManager:
             "type": "hello",
             "models": models,
             "published_models": manifest,
-            "capabilities": ["chat", "models", "media_fetch"],
+            "capabilities": ["chat", "stream", "models", "media_fetch"],
             "client_version": "ollabridge-gateway-1.0",
             "platform": sys.platform,
         }

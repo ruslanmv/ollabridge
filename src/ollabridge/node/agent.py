@@ -163,7 +163,9 @@ async def run_cloud_device(config: CloudDeviceConfig) -> None:
         websocket_connect, headers=headers, max_size=2**25
     )
     async with websocket_connect(ws_url, **connect_options) as ws:
-        capabilities = ["chat", "embeddings", "models", "tools"]
+        # "stream": this node answers a stream:true chat with delta/done
+        # frames; the cloud relays them to the client as they arrive.
+        capabilities = ["chat", "stream", "embeddings", "models", "tools"]
         hello = {
             "type": "hello",
             "device_id": config.device_id,
@@ -287,7 +289,7 @@ async def run_cloud_device(config: CloudDeviceConfig) -> None:
                         # Streaming: send delta chunks + done
                         async for chunk in runtime.chat_stream(model=model, messages=messages, options=runtime_options(payload)):
                             await ws.send(json.dumps({"type": "delta", "id": req_id, "content": chunk}))
-                        await ws.send(json.dumps({"type": "done", "id": req_id}))
+                        await ws.send(json.dumps({"type": "done", "id": req_id, "finish_reason": "stop"}))
                         continue
 
                     # Wave A / Batch 4 (LN-2): image/video generation ops. Only
