@@ -57,6 +57,22 @@ app.command("login")(_login_command)
 app.command("logout")(_logout_command)
 
 
+
+def apply_bind_port(port: int) -> None:
+    """Make the bound port the gateway's own ``PORT``.
+
+    The cloud bridge, the HomePilot image relay and the usage CLI call the
+    gateway at ``127.0.0.1:{settings.PORT}``. ``--port`` used to change only
+    where uvicorn listens, so on any port but 11435 the bridge published no
+    models and could not answer relayed chats. The environment carries the
+    value to reload and worker processes.
+    """
+    from ollabridge.core.settings import settings as _settings
+
+    _settings.PORT = int(port)
+    os.environ["PORT"] = str(int(port))
+
+
 def _get_lan_ip() -> str | None:
     """Detect LAN IP address for showing to other devices on the network."""
     try:
@@ -546,6 +562,7 @@ def start(
     # Reload and worker processes re-import the app without running this
     # command; the environment carries the same logging configuration to them.
     export_to_environ()
+    apply_bind_port(port)
 
     uvicorn.run(
         "ollabridge.api.main:app",
