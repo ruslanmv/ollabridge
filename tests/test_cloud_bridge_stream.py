@@ -92,3 +92,22 @@ def test_the_bridge_and_the_node_advertise_stream():
 
     assert '"chat", "stream", "models", "media_fetch"' in inspect.getsource(bridge_manager)
     assert '"chat", "stream", "embeddings", "models", "tools"' in inspect.getsource(agent)
+
+
+@pytest.mark.asyncio
+async def test_x_extensions_ride_on_the_done_frame(monkeypatch):
+    """HomePilot media and avatar fields are carried, not dropped (Codex review of #59)."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = ('data: {"x_attachments":[{"url":"/media/a.png"}],"x_directives":{"emote":"wave"},'
+                '"choices":[{"delta":{"role":"assistant","content":"Here"},"finish_reason":null}]}\n\n'
+                'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n'
+                "data: [DONE]\n\n")
+        return httpx.Response(200, text=body, headers={"content-type": "text/event-stream"})
+
+    _mock(monkeypatch, handler)
+    ws = _WS()
+    await _manager()._handle_request(ws, {"id": "r5", "op": "chat", "payload": {"model": "m", "messages": [],
+                                                                                "stream": True}})
+    done = ws.sent[-1]
+    assert done["type"] == "done"
+    assert done["extensions"] == {"x_attachments": [{"url": "/media/a.png"}], "x_directives": {"emote": "wave"}}

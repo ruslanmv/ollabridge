@@ -499,6 +499,9 @@ class CloudBridgeManager:
         payload["stream"] = True
         finish_reason = "stop"
         usage = None
+        # Top-level x_* extensions (x_attachments, x_directives, ...) the
+        # gateway puts on its first chunk; they travel on the done frame.
+        extensions: dict[str, Any] = {}
 
         async def send(frame: dict) -> None:
             await ws.send(json.dumps(frame))
@@ -527,6 +530,7 @@ class CloudBridgeManager:
                                     "message": str(chunk["error"])[:300]})
                         return
                     usage = chunk.get("usage") or usage
+                    extensions.update({k: v for k, v in chunk.items() if k.startswith("x_")})
                     for choice in chunk.get("choices") or []:
                         delta = choice.get("delta") or {}
                         frame: dict[str, Any] = {"type": "delta", "id": req_id}
@@ -541,6 +545,8 @@ class CloudBridgeManager:
             done: dict[str, Any] = {"type": "done", "id": req_id, "finish_reason": finish_reason}
             if usage:
                 done["usage"] = usage
+            if extensions:
+                done["extensions"] = extensions
             await send(done)
         except Exception as exc:  # noqa: BLE001 - every failure must end the stream
             log.error("Cloud stream %s failed: %s", req_id, exc)
