@@ -24,7 +24,7 @@ body:
     attributes:
       label: OllaBridge version
       description: Output of `pip show ollabridge` (the Version line), or the commit if from source.
-      placeholder: "0.1.9"
+      placeholder: "0.2.0"
     validations:
       required: true
   - type: input
