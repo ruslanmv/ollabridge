@@ -17,8 +17,44 @@ export class ApiError extends Error {
   }
 }
 
+const API_KEY_STORAGE = 'ollabridge.apiKey'
+
+/** The gateway key this browser stored (same entry localApi.ts reads). */
+function storedApiKey(): string {
+  try {
+    return localStorage.getItem(API_KEY_STORAGE) || ''
+  } catch {
+    return ''
+  }
+}
+
+function withApiKey(init: RequestInit | undefined, key: string): RequestInit {
+  if (!key) return init || {}
+  const headers = new Headers(init?.headers)
+  headers.set('X-API-Key', key)
+  return { ...init, headers }
+}
+
+/** Ask once for the gateway key after a 401 and remember it in this browser. */
+function promptForApiKey(): string {
+  if (typeof window === 'undefined' || typeof window.prompt !== 'function') return ''
+  const key = (window.prompt('This gateway needs its API key (API_KEYS in .env):') || '').trim()
+  if (key) {
+    try {
+      localStorage.setItem(API_KEY_STORAGE, key)
+    } catch {
+      // storage unavailable: use the key for this request only
+    }
+  }
+  return key
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, init)
+  let res = await fetch(`${BASE}${path}`, withApiKey(init, storedApiKey()))
+  if (res.status === 401) {
+    const key = promptForApiKey()
+    if (key) res = await fetch(`${BASE}${path}`, withApiKey(init, key))
+  }
   if (!res.ok) {
     let detail = ''
     try {

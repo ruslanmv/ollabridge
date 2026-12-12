@@ -254,3 +254,31 @@ def test_models_endpoint_lists_from_the_saved_url(client, monkeypatch):
     ids = {m["id"] for m in r.json()["data"]}
     assert {"llama3:8b", "qwen2.5:0.5b"} <= ids
     assert f"{SAVED}/api/tags" in fake.urls
+
+
+# ── connection reuse (performance) ────────────────────────────────────────
+
+
+def test_requests_share_one_pooled_client_per_event_loop(monkeypatch):
+    """A client per request rebuilt the SSL context and reconnected every time
+    (about half the gateway's CPU under load); one per loop is reused."""
+    fake = FakeOllama()
+    built = []
+
+    def factory(timeout):
+        client = httpx.AsyncClient(transport=httpx.MockTransport(fake.handler), timeout=timeout)
+        built.append(client)
+        return client
+
+    monkeypatch.setattr(ollama_client, "_client", factory)
+
+    async def several():
+        for _ in range(5):
+            await ollama_client.chat("llama3", [{"role": "user", "content": "hi"}])
+        await ollama_client.list_models()
+        await ollama_client.aclose_shared_client()
+
+    asyncio.run(several())
+    assert len(built) == 1 and built[0].is_closed
+    asyncio.run(several())  # a new loop gets its own client
+    assert len(built) == 2
