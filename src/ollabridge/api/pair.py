@@ -2,20 +2,21 @@
 
 Endpoints:
   GET  /pair/info     – Public: returns pairing status and auth mode
-  POST /pair/generate – Generate a new pairing code (admin)
+  POST /pair/generate – Generate a new pairing code (admin credentials)
   POST /pair          – Exchange a pairing code for a persistent bearer token
-  GET  /pair/devices  – List paired devices (requires auth)
-  POST /pair/revoke   – Revoke a paired device (requires auth)
+  GET  /pair/devices  – List paired devices (admin credentials)
+  POST /pair/revoke   – Revoke a paired device (admin credentials)
 """
 
 from __future__ import annotations
 
 import time
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ollabridge.core.pairing import PairingManager
+from ollabridge.core.security import require_admin
 from ollabridge.core.settings import settings
 
 
@@ -100,7 +101,7 @@ async def pair_info(request: Request):
     return result
 
 
-@router.post("/generate")
+@router.post("/generate", dependencies=[Depends(require_admin)])
 async def pair_generate(request: Request):
     """Generate a new pairing code (for admin use from UI or CLI)."""
     mgr = _get_manager(request)
@@ -140,14 +141,14 @@ async def pair_exchange(body: PairRequest, request: Request):
     return PairResponse(ok=True, device_id=device_id, token=raw_token)
 
 
-@router.get("/devices")
+@router.get("/devices", dependencies=[Depends(require_admin)])
 async def list_devices(request: Request):
     """List all paired devices (no secrets exposed)."""
     mgr = _get_manager(request)
     return {"devices": mgr.list_devices()}
 
 
-@router.post("/revoke")
+@router.post("/revoke", dependencies=[Depends(require_admin)])
 async def revoke_device(body: RevokeRequest, request: Request):
     """Revoke a paired device's access."""
     mgr = _get_manager(request)

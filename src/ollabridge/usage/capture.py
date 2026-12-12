@@ -99,9 +99,29 @@ def _classify(request: Any, provider: Optional[str], model: Optional[str], repor
 
 def record_from_trace(request: Any, fields: Mapping[str, Any]) -> None:
     """Turn the gateway's trace fields into a usage event. Never raises."""
+    event = build_event_from_trace(request, fields)
+    if event is not None:
+        store_event(event)
+
+
+def store_event(event: UsageEvent) -> None:
+    """Write a built event to the ledger. Blocking I/O; never raises."""
+    try:
+        get_usage_store().record(event)
+    except Exception:  # pragma: no cover - metering must never break serving
+        log.debug("usage capture failed", exc_info=True)
+
+
+def build_event_from_trace(request: Any, fields: Mapping[str, Any]) -> UsageEvent | None:
+    """The usage event for this request, without writing it. Never raises.
+
+    Must run in the request's own context: it consumes the per-request usage
+    and route notes. The write (:func:`store_event`) can then happen anywhere,
+    e.g. in a worker thread so the event loop never waits on SQLite.
+    """
     raw, route = usage_context.take_raw_usage(), usage_context.take_route()
     if not enabled():
-        return
+        return None
     try:
         ok = bool(fields.get("ok", True))
         headers = request.headers
@@ -160,6 +180,7 @@ def record_from_trace(request: Any, fields: Mapping[str, Any]) -> None:
         )
         event.cost.provider_reported_micro = reported
         price(event)
-        get_usage_store().record(event)
+        return event
     except Exception:  # pragma: no cover - metering must never break serving
         log.debug("usage capture failed", exc_info=True)
+        return None

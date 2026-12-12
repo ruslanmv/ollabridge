@@ -13,12 +13,15 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 log = logging.getLogger("ollabridge.cloud")
 
-router = APIRouter(prefix="/admin/cloud", tags=["cloud"])
+from ollabridge.core.security import require_admin
+
+# Every route here changes or reveals the cloud link: admin credentials only.
+router = APIRouter(prefix="/admin/cloud", tags=["cloud"], dependencies=[Depends(require_admin)])
 
 
 # ── Request / Response Models ────────────────────────────────────────

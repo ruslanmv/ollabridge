@@ -13,6 +13,7 @@ import json
 import sqlite3
 import threading
 import uuid
+from contextlib import closing
 from pathlib import Path
 from typing import Optional
 
@@ -95,11 +96,17 @@ class TraceStore:
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=5)
         conn.row_factory = sqlite3.Row
+        # Every chat request writes a trace on the request path. In the default
+        # rollback journal each commit is an fsync; WAL with synchronous=NORMAL
+        # keeps commits atomic (a power cut can lose only the newest rows) and
+        # makes them far cheaper.
+        conn.execute("PRAGMA synchronous=NORMAL")
         return conn
 
     def _init_db(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
+            conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(_SCHEMA)
         paths.tighten_permissions(self.path)
 
@@ -107,21 +114,21 @@ class TraceStore:
         values = trace.model_dump()
         placeholders = ", ".join("?" for _ in _COLUMNS)
         cols = ", ".join(_COLUMNS)
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             conn.execute(
                 f"INSERT OR REPLACE INTO traces ({cols}) VALUES ({placeholders})",
                 [values[c] for c in _COLUMNS],
             )
 
     def get(self, request_id: str) -> TraceRecord | None:
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             row = conn.execute(
                 "SELECT * FROM traces WHERE request_id = ?", (request_id,)
             ).fetchone()
         return TraceRecord.model_validate(dict(row)) if row else None
 
     def list(self, limit: int = 50) -> list[TraceRecord]:
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             rows = conn.execute(
                 "SELECT * FROM traces ORDER BY ts DESC LIMIT ?", (int(limit),)
             ).fetchall()
@@ -129,7 +136,7 @@ class TraceStore:
 
     def prune(self, keep: int = 10000) -> int:
         """Delete all but the newest *keep* traces. Returns rows removed."""
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             cur = conn.execute(
                 "DELETE FROM traces WHERE request_id NOT IN "
                 "(SELECT request_id FROM traces ORDER BY ts DESC LIMIT ?)",

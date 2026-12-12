@@ -13,6 +13,7 @@ import datetime as dt
 import json
 import sqlite3
 import threading
+from contextlib import closing
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
@@ -143,7 +144,7 @@ class UsageStore:
         self.path = Path(path) if path else usage_db_file()
         self._lock = threading.Lock()
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(_SCHEMA)
         paths.tighten_permissions(self.path)
@@ -151,6 +152,9 @@ class UsageStore:
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=5)
         conn.row_factory = sqlite3.Row
+        # WAL is set at init; NORMAL sync makes the per-request commit cheap
+        # while keeping it atomic (see tracing/store.py).
+        conn.execute("PRAGMA synchronous=NORMAL")
         return conn
 
     # ── writes ──────────────────────────────────────────────────────────
@@ -162,7 +166,7 @@ class UsageStore:
         known attempt replaced its counts) or ``duplicate``.
         """
         values = _values(event)
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             existing = conn.execute(
                 "SELECT measurement FROM usage_events WHERE event_id = ?", (event.event_id,)
             ).fetchone()
@@ -190,7 +194,7 @@ class UsageStore:
         ids = list(event_ids)
         if not ids:
             return
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             conn.executemany(
                 "UPDATE usage_events SET sync_state = ? WHERE event_id = ?",
                 [(state, event_id) for event_id in ids],
@@ -199,21 +203,21 @@ class UsageStore:
     def prune(self, keep_days: int) -> int:
         """Delete events older than ``keep_days`` days. Returns rows removed."""
         cutoff = (dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(days=keep_days)).isoformat()
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             return conn.execute("DELETE FROM usage_events WHERE day < ?", (cutoff,)).rowcount
 
     # ── reads ───────────────────────────────────────────────────────────
 
     def pending(self, limit: int = 500) -> List[Dict[str, Any]]:
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             rows = conn.execute(
                 "SELECT * FROM usage_events WHERE sync_state = 'pending' "
-                "ORDER BY occurred_at LIMIT ?", (int(limit),),
+                "ORDER BY occurred_at, rowid LIMIT ?", (int(limit),),
             ).fetchall()
         return [dict(r) for r in rows]
 
     def sync_counts(self) -> Dict[str, int]:
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             rows = conn.execute(
                 "SELECT sync_state, COUNT(*) AS n FROM usage_events GROUP BY sync_state"
             ).fetchall()
@@ -228,16 +232,16 @@ class UsageStore:
         if agent_id:
             where.append("agent_id = ?"); params.append(agent_id)
         clause = f"WHERE {' AND '.join(where)}" if where else ""
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             rows = conn.execute(
-                f"SELECT * FROM usage_events {clause} ORDER BY occurred_at DESC LIMIT ?",
+                f"SELECT * FROM usage_events {clause} ORDER BY occurred_at DESC, rowid DESC LIMIT ?",
                 [*params, int(limit)],
             ).fetchall()
         return [dict(r) for r in rows]
 
     def sources(self) -> List[Dict[str, Any]]:
         """Each usage source with its event count and last-seen time."""
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             rows = conn.execute(
                 "SELECT source, COUNT(*) AS events, MAX(occurred_at) AS last_seen "
                 "FROM usage_events GROUP BY source ORDER BY source"
@@ -264,7 +268,7 @@ class UsageStore:
             f"THEN {tokens} ELSE 0 END), 0) AS unpriced_tokens "
             f"FROM usage_events WHERE {' AND '.join(where)} GROUP BY {group}"
         )
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             return [dict(r) for r in conn.execute(sql, params).fetchall()]
 
     def model_rows(self, start: dt.date, end: dt.date) -> List[Dict[str, Any]]:
@@ -290,19 +294,19 @@ class UsageStore:
             "MAX(occurred_at) AS last_seen "
             f"FROM usage_events WHERE day >= ? AND day <= ? GROUP BY {group}"
         )
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             rows = conn.execute(sql, (start.isoformat(), end.isoformat())).fetchall()
         return [dict(r) for r in rows]
 
     # ── settings ────────────────────────────────────────────────────────
 
     def get_setting(self, key: str) -> Optional[str]:
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             row = conn.execute("SELECT value FROM usage_settings WHERE key = ?", (key,)).fetchone()
         return row["value"] if row else None
 
     def set_setting(self, key: str, value: str) -> None:
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             conn.execute(
                 "INSERT INTO usage_settings (key, value) VALUES (?, ?) "
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -311,14 +315,14 @@ class UsageStore:
 
 
     def get_budget_limit(self) -> Optional[int]:
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             row = conn.execute(
                 "SELECT value FROM usage_settings WHERE key = 'monthly_budget_micro'"
             ).fetchone()
         return int(row["value"]) if row else None
 
     def set_budget_limit(self, limit_micro: Optional[int]) -> None:
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             if limit_micro is None:
                 conn.execute("DELETE FROM usage_settings WHERE key = 'monthly_budget_micro'")
             else:
