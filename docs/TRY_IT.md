@@ -35,11 +35,17 @@ curl http://localhost:11435/v1/chat/completions \
 
 ## 3. Optional: use it from another device
 
+The simplest way is the dashboard: open `http://localhost:11435/ui`, go to **Cloud**, click **Link to Cloud** and confirm the short code. The gateway connects as soon as you approve.
+
+From the terminal instead:
+
 ```bash
 ollabridge login
 ```
 
-Pair with the short code, switch on **Cloud** for one model in the dashboard (`http://localhost:11435/ui`), and call it from another device through `https://app.ollabridge.com`. `ollabridge logout` removes the pairing afterwards.
+then **stop and restart `ollabridge start`**: the gateway connects to the cloud when it starts, so a login made while it is running takes effect after the restart.
+
+Then switch on **Cloud** for one model in the dashboard and call it from another device through `https://app.ollabridge.com`. `ollabridge logout` removes the pairing afterwards.
 
 ## 4. Report
 
