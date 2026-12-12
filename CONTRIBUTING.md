@@ -6,6 +6,10 @@ We welcome contributions from the community and are excited to see what you'll b
 
 ## How to Contribute
 
+### Trying It and Reporting Back
+
+Installed OllaBridge? Follow [docs/TRY_IT.md](docs/TRY_IT.md) and open an **Install report** issue, whether it worked or not.
+
 ### Reporting Bugs
 
 If you find a bug, please open an issue on GitHub with:
