@@ -484,6 +484,67 @@ def test_the_provider_limit_follows_the_numbers():
     ProviderLimit(**limit)  # what Settings → Rate limits accepts
 
 
+def test_through_ollabridge_its_own_retry_after_does_not_set_the_cooldown():
+    """2026-12-22, measured through the gateway: Open WebUI refused after 20 in a
+    minute, OllaBridge's 429 said Retry-After 5 (its fallback when the provider
+    names none) and a request was accepted again after 54 s. Neither number may
+    start the backoff: 5 s retries far too early, 54 s leaves no retry in a
+    60 s caller timeout."""
+    rate = {
+        "per_minute": 20.0, "source": "observed", "signalled_as": "HTTP 429",
+        "retry_after_sent": True, "retry_after_s": 5.0, "recovers_after_s": 53.8,
+    }
+    levels = [_level(1, 1.0, n=6), _level(2, 1.2, n=6)]
+    advice = recommend.chat_advice(
+        levels=levels, rate=rate, baseline={"p95_s": 0.9}, prompt_sizes=[],
+        client_timeout=60, output_tokens=None, via_gateway=True,
+    )
+    limit = advice["provider_limit"]
+    assert limit == {
+        "requests_per_minute": 16, "max_concurrent": 2, "on_rate_limit": "wait_retry",
+        "max_wait_seconds": 53, "cooldown_seconds": 15,
+    }
+    # Two retries (after 15 s and 30 s more) fit in the 53 s the caller leaves.
+    assert limit["cooldown_seconds"] * 3 <= limit["max_wait_seconds"]
+    assert any("set by OllaBridge" in line for line in advice["why"])
+    assert not any("no retry fits" in line for line in advice["why"])
+
+    direct = recommend.chat_advice(
+        levels=levels, rate=rate, baseline={"p95_s": 0.9}, prompt_sizes=[],
+        client_timeout=60, output_tokens=None, via_gateway=False,
+    )
+    assert direct["provider_limit"]["cooldown_seconds"] == 5  # the endpoint's own word
+
+
+def test_the_caller_timeout_covers_the_queue_it_describes():
+    for client_timeout in (None, 60, 300):
+        advice = recommend.chat_advice(
+            levels=[_level(1, 1.0, n=6), _level(2, 1.5, n=6)],
+            rate={"per_minute": 20.0, "source": "observed", "signalled_as": "HTTP 429"},
+            baseline={}, prompt_sizes=[], client_timeout=client_timeout, output_tokens=None,
+        )
+        client = advice["client"]
+        assert client["timeout_per_try_s"] >= client["outlast_the_queue_s"], client_timeout
+        if client_timeout:
+            assert client["timeout_per_try_s"] <= client_timeout
+
+
+@pytest.mark.asyncio
+async def test_an_answer_streamed_in_one_piece_is_said_so():
+    class OnePiece(FakeChat):
+        async def __call__(self, request):
+            body = json.loads(request.content)
+            if body.get("stream"):
+                chunk = {"choices": [{"delta": {"content": "pong"}}]}
+                return httpx.Response(200, headers={"content-type": "text/event-stream"},
+                                      content=f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n")
+            return await super().__call__(request)
+
+    report = await _chat(OnePiece(), ChatOptions(quick=True, via_gateway=True))
+    assert "tokens_per_s" not in report["baseline"]
+    assert any("one piece" in note and "--base-url" in note for note in report["notes"])
+
+
 @pytest.mark.asyncio
 async def test_a_prompt_that_outlasts_the_callers_timeout_is_called_out():
     server = FakeChat(service=0.02)
@@ -602,6 +663,22 @@ def test_plan_and_a_declined_find_limit_send_nothing(cli):
     # Not a terminal and no --yes: the limit test must not start on its own.
     declined = runner.invoke(app, [*args, "--find-limit"])
     assert declined.exit_code == 2
+    assert server.requests == 0
+
+
+def test_realistic_prompt_sizes_pass_the_command_line(cli):
+    """--prompt-tokens once reused the concurrency parser and refused anything above 256."""
+    runner, app, server = cli
+    planned = runner.invoke(
+        app,
+        ["diagnose", "chat", "--base-url", BASE, "--model", "m", "--prompt-tokens", "8000,24000", "--plan", "--json"],
+    )
+    assert planned.exit_code == 0, planned.output
+    plan = json.loads(planned.stdout)["plan"]
+    assert plan["prompt_size_requests"] == [{"tokens": 8000}, {"tokens": 24000}]
+    assert plan["largest_prompt_tokens"] == 24000
+    too_many = runner.invoke(app, ["diagnose", "chat", "--base-url", BASE, "--model", "m", "-c", "1,512", "--plan"])
+    assert too_many.exit_code != 0
     assert server.requests == 0
 
 

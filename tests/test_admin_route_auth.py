@@ -52,6 +52,7 @@ def _client() -> TestClient:
 
 PROTECTED = [
     ("GET", "/admin/cloud/status", None),
+    ("GET", "/admin/cloud/huggingface", None),
     ("POST", "/admin/cloud/pair/start", {"cloud_url": "https://example.test"}),
     ("POST", "/admin/cloud/pair/poll", None),
     ("POST", "/admin/cloud/connect", {"cloud_url": "https://example.test", "device_token": "t"}),

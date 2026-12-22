@@ -519,6 +519,9 @@ export const api = {
     request<{ ok: boolean; state: string }>('/admin/cloud/disconnect', { method: 'POST' }),
   cloudUnlink: () =>
     request<{ ok: boolean; state: string; credentials_deleted: boolean }>('/admin/cloud/unlink', { method: 'POST' }),
+  // Is Hugging Face also connected on the paired Cloud? Read-only: the
+  // gateway asks the Cloud with its device token and sends no key.
+  hfCloudLink: () => request<HFCloudLinkStatus>('/admin/cloud/huggingface'),
 
   // ── Providers Hub (admin) ──────────────────────────────────────
   providersList: () => request<ProvidersListResponse>('/admin/providers'),
@@ -665,6 +668,28 @@ export type SourceExtraField = {
 }
 
 /** A configured external source (metadata + redacted key hint, never the key). */
+/**
+ * Whether this account's Hugging Face is also connected on the paired
+ * OllaBridge Cloud (GET /admin/cloud/huggingface). The Cloud connection is
+ * separate from the key saved on this PC: it is made by signing in to
+ * Hugging Face on the Cloud's own page, and no key is copied either way.
+ */
+export type HFCloudLinkStatus = {
+  /** This gateway holds Cloud pairing credentials. */
+  paired: boolean
+  /** The paired Cloud has the feature and answered. */
+  offered: boolean
+  reason: 'ok' | 'not_paired' | 'not_offered' | 'token_rejected' | 'unreachable' | 'unexpected'
+  /** The account may connect Hugging Face on the Cloud. */
+  can_link: boolean
+  connected: boolean
+  state: 'active' | 'expired' | 'reconnect_required' | null
+  personal_chat_enabled: boolean
+  /** The Cloud page to open in the browser. */
+  manage_url: string | null
+  cloud_host: string | null
+}
+
 export type SourceObject = {
   name: string
   kind: string

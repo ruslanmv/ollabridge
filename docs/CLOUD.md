@@ -137,6 +137,34 @@ Credentials are saved to `~/.ollabridge/cloud_device.json`. On restart, OllaBrid
 | POST | `/device/poll` | PC polls for approval |
 | WS | `/relay/connect` | WebSocket relay tunnel (Bearer token auth) |
 
+### Hugging Face: also connect on Cloud
+
+A Hugging Face key saved in OllaBridge (Sources) is used by this PC only. An OllaBridge Cloud that offers a personal Hugging Face connection keeps its own, which you create by signing in to Hugging Face on the Cloud's page. The two are independent: removing one does not remove the other.
+
+When this gateway is paired with such a Cloud, the Hugging Face source card shows the state of the Cloud connection and one button:
+
+| Not connected on Cloud yet | Connected on Cloud too |
+|---|---|
+| <img src="assets/screenshots/sources-hf-cloud-connect.png" alt="Hugging Face source card with the Also connect on Cloud button"/> | <img src="assets/screenshots/sources-hf-cloud-connected.png" alt="Hugging Face source card showing Also connected on Cloud and Manage on Cloud"/> |
+
+| Cloud says | Card shows |
+|------------|------------|
+| You may connect, not connected yet | **Also connect on Cloud** |
+| Connected and working | "Also connected on Cloud" and **Manage on Cloud** |
+| Connected, sign-in expired or revoked | **Reconnect on Cloud** |
+| Not paired, feature not offered, or Cloud unreachable | Nothing |
+
+The button opens the Cloud's page in a new browser tab. What the gateway does to find the state:
+
+- Calls `GET /account/hf/status` on the paired Cloud with the device token from pairing. The request has no body and redirects are not followed.
+- Never sends the Hugging Face key saved on this PC, or any other secret. This does not depend on `provider_secrets_cloud_vault`.
+- Passes on only yes/no values, the connection state and the page address. The Cloud does not return the Hugging Face username or token to a device.
+- Opens only an `https` address (or `http` on loopback) that points at the Cloud's `/my-ai` page; anything else falls back to the paired Cloud's own page.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/admin/cloud/huggingface` | Local admin route: is Hugging Face also connected on the paired Cloud? Always 200 with a `reason` (`ok`, `not_paired`, `not_offered`, `token_rejected`, `unreachable`, `unexpected`). |
+
 ### Media Cache Endpoints
 
 | Method | Path | Description |

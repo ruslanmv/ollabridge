@@ -37,14 +37,22 @@ def _say(message: str) -> None:
     _err.print(f"[dim]{message}[/dim]", highlight=False)
 
 
-def _levels(raw: str) -> list[int]:
+def _numbers(raw: str, *, what: str, example: str, low: int, high: int) -> list[int]:
     try:
-        levels = sorted({int(part) for part in raw.replace(" ", "").split(",") if part})
+        values = sorted({int(part) for part in raw.replace(" ", "").split(",") if part})
     except ValueError:
-        raise typer.BadParameter("use a comma-separated list of whole numbers, e.g. 1,2,4,8") from None
-    if not levels or levels[0] < 1 or levels[-1] > 256:
-        raise typer.BadParameter("concurrency levels must be between 1 and 256")
-    return levels
+        raise typer.BadParameter(f"use a comma-separated list of whole numbers, e.g. {example}") from None
+    if not values or values[0] < low or values[-1] > high:
+        raise typer.BadParameter(f"{what} must be between {low} and {high}")
+    return values
+
+
+def _levels(raw: str) -> list[int]:
+    return _numbers(raw, what="concurrency levels", example="1,2,4,8", low=1, high=256)
+
+
+def _prompt_sizes(raw: str) -> list[int]:
+    return _numbers(raw, what="prompt sizes", example="2000,8000,24000", low=1, high=1_000_000)
 
 
 def _secret(env_name: Optional[str]) -> str | None:
@@ -161,7 +169,7 @@ def diagnose_chat_cmd(
 
     gateway, local_key = _local_gateway(port)
     api_key = _secret(api_key_env) or (local_key if base_url is None else None)
-    sizes = _levels(prompt_tokens) if prompt_tokens.strip() else []
+    sizes = _prompt_sizes(prompt_tokens) if prompt_tokens.strip() else []
     opts = ChatOptions(
         levels=_levels(concurrency),
         per_level=requests_per_level,
@@ -175,6 +183,7 @@ def diagnose_chat_cmd(
         output_tokens=output_tokens,
         assume_limit=assume_limit,
         limit_concurrency=limit_concurrency,
+        via_gateway=base_url is None,
     )
     target = ChatTarget(base_url or f"{gateway}/v1", model, api_key=api_key, chat_path=chat_path, timeout=timeout)
 
