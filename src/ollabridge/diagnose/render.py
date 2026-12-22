@@ -64,7 +64,8 @@ def _rate_text(rate: dict[str, Any]) -> str:
     if rate["signalled_as"]:
         parts.append(f"refusals arrive as {rate['signalled_as']}")
     if rate["retry_after_sent"] is True:
-        parts.append(f"Retry-After is sent ({rate['retry_after_s']:g} s)")
+        by = f", set by {rate['retry_after_by']}" if rate.get("retry_after_by") else ""
+        parts.append(f"Retry-After is sent ({rate['retry_after_s']:g} s{by})")
     elif rate["retry_after_sent"] is False:
         parts.append("no Retry-After is sent")
     if rate["recovers_after_s"] is not None:

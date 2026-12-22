@@ -109,9 +109,9 @@ Every model gets its own independent switches: **This PC · Cloud · per-app all
 
 ### 🔌 Every AI account in one hub
 
-Connect **OpenAI, Anthropic, Google Gemini, IBM watsonx.ai, Azure OpenAI, AWS Bedrock, Groq, Mistral** and more — 14 providers plus any OpenAI-compatible endpoint — with one uniform **add → test → rotate → remove** flow. Keys are encrypted at rest, stored on *your* machine, and never echoed back. New sources start local-only, private, and routing-off.
+Connect **OpenAI, Anthropic, Google Gemini, IBM watsonx.ai, Azure OpenAI, AWS Bedrock, Groq, Mistral** and more — 13 providers plus any OpenAI-compatible endpoint, Open WebUI and your own CPU cluster — with one uniform **add → test → rotate → remove** flow. Keys are encrypted at rest, stored on *your* machine, and never echoed back. New sources start local-only, private, and routing-off.
 
-<img src="docs/assets/screenshots/sources-hub.png" alt="External Sources hub — 14 providers including IBM watsonx.ai, uniform add/test/rotate/remove, keys encrypted and local" width="100%"/>
+<img src="docs/assets/screenshots/sources-hub.png" alt="External Sources hub: a connected Hugging Face source with its key hidden, and the sources still available to add, including OpenAI, Anthropic and Google Gemini" width="100%"/>
 
 <div align="center">
 
@@ -133,9 +133,9 @@ Installing a model no longer needs a terminal. **Model Inventory → Get models*
 
 </div>
 
-| Download with live progress | Hugging Face GGUF builds | Recommended for this PC |
-|---|---|---|
-| <img src="docs/assets/screenshots/get-models-download.png" alt="A download in progress — progress ring, shimmering bar, speed and time left, with a Cancel button"/> | <img src="docs/assets/screenshots/get-models-huggingface.png" alt="Hugging Face tab — the quantizations of a GGUF repository with sizes, and a finished download marked Installed, ready to use"/> | <img src="docs/assets/screenshots/get-models-for-this-pc.png" alt="For this PC tab — the detected GPU and the models that fit it, most liked first"/> |
+| Download with live progress | Hugging Face GGUF builds |
+|---|---|
+| <img src="docs/assets/screenshots/get-models-download.png" alt="A download in progress — progress ring, shimmering bar, speed and time left, with a Cancel button"/> | <img src="docs/assets/screenshots/get-models-huggingface.png" alt="Hugging Face tab — the quantizations of a GGUF repository with sizes, and a finished download marked Installed, ready to use"/> |
 
 - **Downloads keep going when you close the drawer.** They run in the gateway; reopen the drawer to see progress, cancel, or resume. A finished model is listed in Model Inventory and routable through `/v1/chat/completions` right away.
 - **For this PC is off until you turn it on.** Once on, it reads this machine's GPU and memory and lists the models that fit, most liked first, using [FitLab](https://github.com/ruslanmv/fitlab)'s public registry and fit estimate. Your hardware details never leave the machine.
@@ -161,6 +161,28 @@ A model that is too big for your memory with its default context window often lo
 
 See [Build a model](docs/LOCAL_CATALOG.md#build-a-model-copies-with-their-own-context-window).
 
+### 🤗 Hugging Face here, and on Cloud if you want it
+
+Your Hugging Face key stays on this PC. If the gateway is paired with an OllaBridge Cloud that offers a personal Hugging Face connection, the Hugging Face source card shows where things stand there and gives you one button: **Also connect on Cloud**. It opens the Cloud's page in your browser, where you sign in to Hugging Face for the Cloud. Nothing is copied from this PC, and each connection can be removed without touching the other.
+
+<img src="docs/assets/screenshots/sources-hf-cloud.png" alt="Sources page: the Hugging Face card with a row reading Not connected on Cloud and an Also connect on Cloud button" width="100%"/>
+
+| Not connected on Cloud yet | Connected on Cloud too |
+|---|---|
+| <img src="docs/assets/screenshots/sources-hf-cloud-connect.png" alt="Hugging Face source card: Not connected on Cloud, with the Also connect on Cloud button and a note that the key saved here stays on this PC"/> | <img src="docs/assets/screenshots/sources-hf-cloud-connected.png" alt="Hugging Face source card: Also connected on Cloud, with a Manage on Cloud button"/> |
+
+<div align="center">
+
+*The card shows this row only when the gateway is paired and the Cloud offers the feature. Screenshots are from a local demo Cloud, so the address reads `localhost:8765`. Details: [docs/CLOUD.md](docs/CLOUD.md#hugging-face-also-connect-on-cloud).*
+
+</div>
+
+### 📊 Know what every model uses
+
+**Usage** shows tokens, requests and estimated cost per model and per day, from the gateway's own records. Only numbers are stored, never your prompts or answers. Models that run on your PC are marked Local, with no per-token charge. See the [usage guide](docs/USAGE_GUIDE.md).
+
+<img src="docs/assets/screenshots/usage.png" alt="Usage and Cost page: 480 total tokens, a tokens-per-day chart split by model, and a table of three models with input, output, requests and cost" width="100%"/>
+
 ### ⏱️ Rate limits that wait instead of fail
 
 A provider that rate-limits you no longer breaks a long agent run. **Settings → Rate limits** paces calls per provider (requests per minute, calls at once), and on a rate-limit answer either fails fast or waits and retries with backoff, honouring `Retry-After`, with a cooldown so the provider is not hammered. An optional limit on OllaBridge's own clients sits beside it. Everything is off until you set it, and applies without a restart. See [Rate limits](docs/CONFIGURATION.md#rate-limits).
@@ -173,20 +195,20 @@ A provider that rate-limits you no longer breaks a long agent run. **Settings �
 
 | Model Inventory | Local Runtimes |
 |---|---|
-| <img src="docs/assets/screenshots/models.png" alt="Models page — local model catalog with capability detection"/> | <img src="docs/assets/screenshots/runtimes.png" alt="Local Runtimes — Ollama and HomePilot execution backends with per-runtime enable toggles"/> |
+| <img src="docs/assets/screenshots/models.png" alt="Model Inventory: the installed Ollama models, model copies with Test and Copy, and the Get models button"/> | <img src="docs/assets/screenshots/runtimes.png" alt="Local Runtimes — Ollama and HomePilot execution backends with per-runtime enable toggles"/> |
 
 <details>
-<summary>More screens: Providers Hub, Settings &amp; classic Sources</summary>
+<summary>More screens: Settings</summary>
 
-| Providers Hub | Settings |
-|---|---|
-| <img src="docs/assets/screenshots/providers.png" alt="Providers Hub — BYOK provider routing with encrypted key storage"/> | <img src="docs/assets/screenshots/settings.png" alt="Settings page"/> |
-
-| Sources (classic) | |
-|---|---|
-| <img src="docs/assets/screenshots/sources.png" alt="Sources page (classic)"/> | |
+<img src="docs/assets/screenshots/settings.png" alt="Settings page: authentication mode, gateway and HomePilot configuration" width="100%"/>
 
 </details>
+
+<div align="center">
+
+*Screenshots use a demo setup: sample models, a placeholder key and a local test Cloud.*
+
+</div>
 
 ```bash
 # Install frontend dependencies

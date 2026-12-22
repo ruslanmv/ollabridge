@@ -12,5 +12,9 @@
     "outDir": "tests/unit/.build",
     "rootDir": "src"
   },
-  "files": ["src/pages/usage/modelUsage.ts", "src/pages/models/modelTesting.ts"]
+  "files": [
+    "src/pages/usage/modelUsage.ts",
+    "src/pages/models/modelTesting.ts",
+    "src/pages/sources/hfCloudLink.ts"
+  ]
 }

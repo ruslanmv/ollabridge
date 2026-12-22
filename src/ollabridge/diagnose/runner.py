@@ -69,6 +69,9 @@ class ChatOptions:
     output_tokens: int | None = None
     assume_limit: float | None = None
     limit_concurrency: int | None = None
+    # Measured through this OllaBridge: its 429s carry OllaBridge's own
+    # Retry-After, and it sends a provider's answer in one piece.
+    via_gateway: bool = False
 
 
 @dataclass
@@ -270,10 +273,19 @@ async def diagnose_chat(
                     baseline["tokens_per_s"] = round(tokens_per_s, 1)
                 baseline["speed_answer_s"] = _r(speed.seconds)
                 baseline["speed_tokens_out"] = speed.tokens_out
-                if speed.ttft is not None and speed.seconds - speed.ttft < 0.05 and (speed.tokens_out or 0) > 8:
+                one_piece = (speed.tokens_out or 0) <= 1 or (
+                    speed.ttft is not None and speed.seconds - speed.ttft < 0.05
+                )
+                if one_piece:
                     notes.append(
-                        "the answer arrived in one piece although streaming was asked for: the endpoint "
-                        "buffers it, so time to first token equals the whole answer time"
+                        "the streamed answer arrived in one piece: time to first token is the whole answer "
+                        "time, and generation speed cannot be measured"
+                        + (
+                            " (OllaBridge sends a provider's answer in one piece; measure the provider "
+                            "itself with --base-url for these numbers)"
+                            if opts.via_gateway
+                            else ""
+                        )
                     )
             elif speed.outcome == RATE_LIMITED:
                 stopped = _unusable(speed)
@@ -348,7 +360,10 @@ async def diagnose_chat(
         prompt_sizes=prompt_sizes,
         client_timeout=opts.client_timeout,
         output_tokens=opts.output_tokens,
+        via_gateway=opts.via_gateway,
     )
+    if opts.via_gateway and rate.get("retry_after_sent"):
+        rate["retry_after_by"] = "OllaBridge"
     return {
         "kind": "chat",
         "target": target.describe(),

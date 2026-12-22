@@ -23,9 +23,10 @@ from playwright.async_api import async_playwright
 # (screenshot name, sidebar label)
 PAGES = [
     ("dashboard", "Overview"),
-    ("sources", "Sources"),
+    ("usage", "Usage"),
+    ("sources-hub", "Sources"),
     ("models", "Models"),
-    ("providers", "Providers"),
+    ("runtimes", "Runtimes"),
     ("pairing", "Pairing"),
     ("cloud", "Cloud"),
     ("settings", "Settings"),
@@ -64,7 +65,7 @@ async def main() -> None:
         for name, label in PAGES:
             try:
                 if label != "Overview":
-                    await page.get_by_role("button", name=label).first.click(timeout=4000)
+                    await page.get_by_role("button", name=label, exact=True).first.click(timeout=4000)
                 await settle(page)
                 path = out_dir / f"{name}.png"
                 await page.screenshot(path=str(path), full_page=False)

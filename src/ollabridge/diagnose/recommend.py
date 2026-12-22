@@ -132,8 +132,13 @@ def provider_limit(
     rate: dict[str, Any],
     p95: float | None,
     client_timeout: float | None,
+    trust_retry_after: bool = True,
 ) -> dict[str, Any]:
-    """The Settings → Rate limits entry for the provider behind this endpoint."""
+    """The Settings → Rate limits entry for the provider behind this endpoint.
+
+    ``trust_retry_after`` is False when the measurement went through
+    OllaBridge: its 429 then carries OllaBridge's own Retry-After, not the
+    provider's word."""
     rpm = 0
     if rate.get("per_minute"):
         rpm = max(1, min(10_000, math.floor(rate["per_minute"] * HEADROOM)))
@@ -142,10 +147,14 @@ def provider_limit(
         max_wait = int(max(5, min(3_600, client_timeout - (p95 or 0.0) - 5)))
     else:
         max_wait = 120
-    if rate.get("retry_after_s"):
-        cooldown = math.ceil(rate["retry_after_s"])
-    elif rate.get("recovers_after_s"):
-        cooldown = math.ceil(rate["recovers_after_s"])
+    # The cooldown is also the first backoff step, doubled on every retry
+    # (c, 2c, 4c…). The recovery measured after a burst is a worst case: under
+    # the pace above, a refusal means another client used the window, and the
+    # doubling steps reach that worst case anyway. Starting there instead would
+    # leave no room for a retry within the caller's timeout.
+    retry_after = rate.get("retry_after_s") if trust_retry_after else None
+    if retry_after:
+        cooldown = math.ceil(retry_after)
     elif rate.get("per_minute") or rate.get("signalled_as"):
         cooldown = 15
     else:
@@ -171,10 +180,13 @@ def chat_advice(
     prompt_sizes: list[dict[str, Any]],
     client_timeout: float | None,
     output_tokens: int | None,
+    via_gateway: bool = False,
 ) -> dict[str, Any]:
     pick = pick_concurrency(levels)
     p95 = pick["p95_s"] or baseline.get("p95_s")
-    limit = provider_limit(concurrency=pick["best"], rate=rate, p95=p95, client_timeout=client_timeout)
+    limit = provider_limit(
+        concurrency=pick["best"], rate=rate, p95=p95, client_timeout=client_timeout, trust_retry_after=not via_gateway
+    )
 
     # The longest answer this run saw or can project decides the client timeout.
     slowest = max(
@@ -182,7 +194,11 @@ def chat_advice(
         + [float(p["seconds"]) for p in prompt_sizes if p.get("outcome") == "ok"]
         + [float(p["projected_s"]) for p in prompt_sizes if p.get("projected_s")]
     )
-    timeout = max(30, _ceil_to(slowest * 1.5, 5)) if slowest else None
+    # A caller going through OllaBridge must also outlast its queue: one
+    # number covers both, so the report never recommends a timeout shorter
+    # than the wait it describes.
+    outlast = (limit["max_wait_seconds"] + math.ceil(p95 or slowest)) if (p95 or slowest) else None
+    timeout = max(30, _ceil_to(slowest * 1.5, 5), _ceil_to(outlast or 0, 5)) if slowest else None
 
     why: list[str] = []
     if pick["best"] is not None:
@@ -201,6 +217,23 @@ def chat_advice(
         )
     else:
         why.append("no request limit is known, so no pace is set: the concurrency cap bounds the load")
+    cooldown = limit["cooldown_seconds"]
+    if via_gateway and rate.get("retry_after_sent"):
+        why.append(
+            "the Retry-After on the refusal was set by OllaBridge (it relays the provider's when there is one), "
+            "so it does not set the cooldown here"
+        )
+    if cooldown:
+        steps = ", ".join(f"{cooldown * 2**i} s" for i in range(3))
+        line = f"after a refusal OllaBridge retries after {steps}…"
+        if rate.get("recovers_after_s"):
+            line += f"; after this run's burst it took about {rate['recovers_after_s']:g} s to accept a request again"
+        why.append(line)
+        if cooldown > limit["max_wait_seconds"]:
+            why.append(
+                f"no retry fits: the first comes {cooldown} s after a refusal and the caller's timeout leaves "
+                f"{limit['max_wait_seconds']} s, so OllaBridge answers 429 with a Retry-After instead"
+            )
     if client_timeout and timeout and timeout > client_timeout:
         why.append(
             f"the caller's {client_timeout:g} s per try is shorter than the {slowest:.0f} s the slowest "
@@ -215,7 +248,7 @@ def chat_advice(
         "client": {
             "max_parallel_calls": pick["best"],
             "timeout_per_try_s": timeout,
-            "outlast_the_queue_s": (limit["max_wait_seconds"] + math.ceil(p95 or 0)) if p95 else None,
+            "outlast_the_queue_s": outlast,
             "retry": "429 and 503 only, after the Retry-After the answer carries; back off with jitter otherwise",
         },
         "why": why,

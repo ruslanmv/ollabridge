@@ -7,6 +7,7 @@ These endpoints let the frontend UI:
   - Poll pairing progress
   - Connect / disconnect the relay bridge
   - Unlink (delete saved credentials)
+  - See whether Hugging Face is also connected on the Cloud (no secrets)
 """
 
 from __future__ import annotations
@@ -114,3 +115,28 @@ async def cloud_unlink(request: Request):
     mgr = _get_bridge(request)
     await mgr.unlink()
     return {"ok": True, "state": "disconnected", "credentials_deleted": True}
+
+
+@router.get("/huggingface")
+async def cloud_huggingface_status(request: Request):
+    """Is this account's Hugging Face also connected on OllaBridge Cloud?
+
+    Read-only, and it sends nothing about the key stored on this PC: the
+    gateway asks the paired Cloud with the device token it already holds.
+    The answer drives the "Also connect on Cloud" button, which opens the
+    Cloud's own page in the browser; the Cloud gets its own Hugging Face
+    sign-in there and the local key is never uploaded.
+
+    Always answers 200 with a ``reason``: not paired, not offered by this
+    Cloud, or unreachable are states to show (or hide), not errors.
+    """
+    from ollabridge.cloud import hf_cloud_link
+    from ollabridge.cloud.device_config import load_cloud_device_credentials
+
+    mgr = getattr(request.app.state, "cloud_bridge", None)
+    creds = getattr(mgr, "_creds", None) or load_cloud_device_credentials()
+    if creds is None:
+        return hf_cloud_link.not_paired()
+    return await hf_cloud_link.fetch_status(
+        cloud_url=creds.cloud_url, device_token=creds.device_token,
+    )

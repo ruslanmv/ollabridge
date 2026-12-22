@@ -16,6 +16,8 @@ import {
 } from 'lucide-react'
 import type { AvailableSource, SourceObject } from '../../lib/api'
 import { useDeleteSource, useTestSource, useUpsertSource } from '../../lib/hooks'
+import { AlsoConnectOnCloud } from './AlsoConnectOnCloud'
+import { showsHFCloudLink } from './hfCloudLink'
 import { useToast } from './toast'
 import { Chip, SHARING_LABEL, STATUS_META, StatusBadge, STORAGE_LABEL, relTime } from './ui'
 
@@ -164,6 +166,10 @@ export function ConfiguredSourceCard({
           </span>
         </div>
       )}
+
+      {/* Hugging Face only: offer the separate Cloud connection. Renders
+          nothing unless this gateway is paired with a Cloud that has it. */}
+      {showsHFCloudLink(source) && <AlsoConnectOnCloud />}
 
       {/* Actions */}
       <div className="mt-auto">

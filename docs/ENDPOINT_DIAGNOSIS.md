@@ -111,9 +111,17 @@ how long the endpoint took to accept a request again.
 |---|---|
 | Best concurrency | The lowest level within 10 % of the peak throughput, among levels where every request succeeded. Above it, more parallel calls buy latency, not answers. |
 | Requests a minute | 80 % of the known limit. With no known limit no pace is invented; the concurrency cap alone bounds the load. |
-| On a rate limit | Wait and retry. Cooldown: the endpoint's `Retry-After`, else the measured recovery time, else 15 s. |
+| On a rate limit | Wait and retry. The cooldown is also the first backoff step, doubled on every retry: the endpoint's own `Retry-After`, else 15 s. The recovery measured after a burst is reported but does not set it: under the pace above, a refusal means another client used the window, and starting at the worst case would leave no retry within the caller's timeout. |
 | Max wait in OllaBridge | The caller's timeout per try, less the slowest answer and 5 s, so OllaBridge answers with a 429 and a `Retry-After` before the caller gives up. |
-| Caller timeout per try | 1.5 × the slowest answer measured or projected, at least 30 s. A caller that gives up first and retries adds load to an endpoint that is already slow. |
+| Caller timeout per try | The larger of 1.5 × the slowest answer measured or projected (at least 30 s) and OllaBridge's max wait plus the answer time. A caller that gives up first and retries adds load to an endpoint that is already slow. |
+
+**Measuring through OllaBridge** (no `--base-url`) measures the route your
+clients take, pacing included, with two caveats the report states: a
+refusal's `Retry-After` is OllaBridge's own (the provider's when it sent one,
+else a fallback), so it does not set the cooldown; and OllaBridge sends a
+provider's answer in one piece, so time to first token is the whole answer
+time and tokens per second cannot be measured. Point `--base-url` at the
+provider itself for those two.
 | MCP tool calls a minute | `0.8 × limit ÷ requests per call`, for a session per call and for a kept session. |
 | MCP parallel calls | Tool calls a minute × seconds per call ÷ 60, capped at the highest concurrency the sweep measured clean. |
 | MCP parallel tasks | Tool calls a minute ÷ (calls per task × 60 ÷ task seconds). |

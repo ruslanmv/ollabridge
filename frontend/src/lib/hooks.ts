@@ -112,6 +112,22 @@ export function useCloudStatus() {
   })
 }
 
+/**
+ * Is Hugging Face also connected on the paired Cloud? Asked only while the
+ * Hugging Face source card is on screen. A slow interval is enough: the
+ * answer changes when the user comes back from the Cloud page, and the
+ * window-focus refetch picks that up.
+ */
+export function useHFCloudLink(enabled = true) {
+  return useQuery({
+    queryKey: ['hfCloudLink'],
+    queryFn: api.hfCloudLink,
+    enabled,
+    refetchInterval: 60_000,
+    retry: false,
+  })
+}
+
 // Backward-compatible alias for older components
 export const usePairDevices = usePairedDevices
 
