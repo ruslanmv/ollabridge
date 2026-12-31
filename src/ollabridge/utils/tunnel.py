@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import time
-import os
 
 import anyio
 import httpx
@@ -30,7 +30,9 @@ def start_tunnel(port: int) -> str:
             "No public-link client found on PATH. Set OBRIDGE_PUBLIC_LINK_CMD or use a managed edge/private overlay."
         )
 
-    subprocess.Popen([cmd, "http", str(port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.Popen(
+        [cmd, "http", str(port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    )
     time.sleep(2.0)
 
     async def _get_url() -> str:
@@ -42,6 +44,8 @@ def start_tunnel(port: int) -> str:
                 url = t.get("public_url")
                 if url and url.startswith("https://"):
                     return url
-        raise RuntimeError("No https tunnel found (check your public-link client status).")
+        raise RuntimeError(
+            "No https tunnel found (check your public-link client status)."
+        )
 
     return anyio.run(_get_url)

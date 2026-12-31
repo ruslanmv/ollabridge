@@ -7,6 +7,7 @@ Endpoints:
   DELETE /consumer-nodes/{id}     — Remove a consumer node
   POST   /consumer-nodes/{id}/heartbeat — Touch last_seen timestamp
 """
+
 from __future__ import annotations
 
 from typing import Any
@@ -15,7 +16,6 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ollabridge.core.security import require_api_key
-
 
 router = APIRouter(prefix="/consumer-nodes", tags=["consumer-nodes"])
 

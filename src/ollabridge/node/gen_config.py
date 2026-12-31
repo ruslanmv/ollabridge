@@ -19,7 +19,10 @@ from pathlib import Path
 def gen_enabled() -> bool:
     """True when this node may advertise + serve image/video generation."""
     return os.environ.get("OLLABRIDGE_NODE_GEN_ENABLED", "").strip().lower() in (
-        "1", "true", "yes", "on",
+        "1",
+        "true",
+        "yes",
+        "on",
     )
 
 
@@ -30,7 +33,9 @@ def comfyui_url() -> str:
 
 def homepilot_url() -> str:
     """Base URL of the local HomePilot backend (probed for runtime detection)."""
-    return os.environ.get("OLLABRIDGE_HOMEPILOT_URL", "http://127.0.0.1:8001").rstrip("/")
+    return os.environ.get("OLLABRIDGE_HOMEPILOT_URL", "http://127.0.0.1:8001").rstrip(
+        "/"
+    )
 
 
 def workflows_dir() -> Path:

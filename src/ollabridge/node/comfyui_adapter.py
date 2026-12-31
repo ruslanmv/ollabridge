@@ -28,8 +28,9 @@ import json
 import logging
 import random
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Optional
+from typing import Any
 
 import httpx
 
@@ -37,7 +38,7 @@ from ollabridge.node import gen_config
 
 logger = logging.getLogger(__name__)
 
-ProgressCb = Optional[Callable[[int, str], Any]]
+ProgressCb = Callable[[int, str], Any] | None
 
 _INT_KEYS = {"seed", "width", "height", "steps", "num_frames", "fps"}
 _FLOAT_KEYS = {"cfg"}
@@ -57,6 +58,7 @@ _DEFAULTS: dict[str, Any] = {
 # ---------------------------------------------------------------------------
 # Pure workflow loading + parameter injection (unit-testable)
 # ---------------------------------------------------------------------------
+
 
 def resolve_workflow_path(model: str) -> Path:
     entry = gen_config.MODEL_WORKFLOWS.get(model)
@@ -119,6 +121,7 @@ def _substitute(value: str, params: dict[str, Any]) -> Any:
 # Low-level ComfyUI HTTP client (the injectable seam)
 # ---------------------------------------------------------------------------
 
+
 class ComfyUIHttpClient:
     """Thin wrapper over ComfyUI's HTTP API (/prompt, /history, /view)."""
 
@@ -141,7 +144,9 @@ class ComfyUIHttpClient:
             r.raise_for_status()
             return r.json()
 
-    async def get_view(self, filename: str, subfolder: str, type_: str) -> tuple[bytes, str]:
+    async def get_view(
+        self, filename: str, subfolder: str, type_: str
+    ) -> tuple[bytes, str]:
         params = {"filename": filename, "subfolder": subfolder, "type": type_}
         async with httpx.AsyncClient(timeout=120) as c:
             r = await c.get(f"{self.base_url}/view", params=params)
@@ -153,13 +158,20 @@ class ComfyUIHttpClient:
 # High-level adapter
 # ---------------------------------------------------------------------------
 
+
 class ComfyUIAdapter:
-    def __init__(self, client: ComfyUIHttpClient | None = None, *, poll_interval: float = 1.0):
+    def __init__(
+        self, client: ComfyUIHttpClient | None = None, *, poll_interval: float = 1.0
+    ):
         self.client = client or ComfyUIHttpClient(gen_config.comfyui_url())
         self.poll_interval = poll_interval
 
     async def generate(
-        self, *, model: str, params: dict[str, Any], on_progress: ProgressCb = None,
+        self,
+        *,
+        model: str,
+        params: dict[str, Any],
+        on_progress: ProgressCb = None,
         max_wait: float = 1800.0,
     ) -> dict:
         """Run a generation and return one ``Artifact`` dict (base64)."""
@@ -176,7 +188,9 @@ class ComfyUIAdapter:
 
         await _emit(on_progress, 95, "fetching result")
         raw, ctype = await self.client.get_view(
-            image_ref["filename"], image_ref.get("subfolder", ""), image_ref.get("type", "output"),
+            image_ref["filename"],
+            image_ref.get("subfolder", ""),
+            image_ref.get("type", "output"),
         )
         await _emit(on_progress, 100, "done")
         return {
@@ -186,7 +200,9 @@ class ComfyUIAdapter:
             "seed": params.get("seed"),
         }
 
-    async def _await_outputs(self, prompt_id: str, on_progress: ProgressCb, max_wait: float) -> dict:
+    async def _await_outputs(
+        self, prompt_id: str, on_progress: ProgressCb, max_wait: float
+    ) -> dict:
         deadline = time.monotonic() + max_wait
         pct = 10
         while time.monotonic() < deadline:
@@ -199,7 +215,9 @@ class ComfyUIAdapter:
             pct = min(90, pct + 5)
             await _emit(on_progress, pct, "generating")
             await asyncio.sleep(self.poll_interval)
-        raise TimeoutError(f"ComfyUI job {prompt_id} did not complete within {max_wait}s")
+        raise TimeoutError(
+            f"ComfyUI job {prompt_id} did not complete within {max_wait}s"
+        )
 
 
 def _first_image_ref(outputs: dict) -> dict | None:

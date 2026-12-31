@@ -15,6 +15,7 @@ import os
 import time
 
 import httpx
+from websockets.exceptions import WebSocketException
 
 from ollabridge.cloud.device_config import load_cloud_device_credentials
 from ollabridge.cloud.sync_config import load_sync_config
@@ -33,7 +34,7 @@ def _local_api_key() -> str:
         from ollabridge.cli.main import _read_api_keys_from_dotenv
 
         candidates.insert(1, _read_api_keys_from_dotenv() or "")
-    except Exception:
+    except (ImportError, OSError, ValueError):
         pass
     for raw in candidates:
         key = (raw or "").split(",")[0].strip()
@@ -81,7 +82,7 @@ def check_local(
     try:
         d = paths.data_dir()
         sec.add(CheckResult.ok("Local config readable", str(d)))
-    except Exception as exc:
+    except (OSError, RuntimeError, ValueError) as exc:
         sec.add(CheckResult.fail("Local config readable", str(exc)))
 
     key = _local_api_key()
@@ -106,7 +107,15 @@ def check_local(
             )
         else:
             sec.add(CheckResult.fail("Local server reachable", f"HTTP {r.status_code}"))
-    except Exception as exc:
+    except (
+        httpx.HTTPError,
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        RuntimeError,
+    ) as exc:
         sec.add(
             CheckResult.fail(
                 "Local server reachable",
@@ -127,7 +136,15 @@ def check_local(
             )
         else:
             sec.add(CheckResult.fail("Ollama reachable", f"HTTP {r.status_code}"))
-    except Exception as exc:
+    except (
+        httpx.HTTPError,
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        RuntimeError,
+    ) as exc:
         sec.add(
             CheckResult.warn(
                 "Ollama reachable",
@@ -166,7 +183,15 @@ def check_cloud() -> SectionReport:
             if r.status_code < 500:
                 reachable = True
                 break
-        except Exception:
+        except (
+            httpx.HTTPError,
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            RuntimeError,
+        ):
             continue
     if reachable:
         sec.add(CheckResult.ok("Cloud API reachable", creds.cloud_url))
@@ -257,7 +282,14 @@ async def _relay_probe(
     try:
         await _session()
         steps["reconnect"] = True
-    except Exception as exc:
+    except (
+        OSError,
+        RuntimeError,
+        WebSocketException,
+        ValueError,
+        asyncio.TimeoutError,
+        EOFError,
+    ) as exc:
         steps["reconnect"] = False
         steps["reconnect_error"] = f"{type(exc).__name__}: {exc}"
     return steps
@@ -270,7 +302,15 @@ def _local_models() -> list[str]:
             return [
                 m.get("name", "") for m in r.json().get("models", []) if m.get("name")
             ]
-    except Exception:
+    except (
+        httpx.HTTPError,
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        RuntimeError,
+    ):
         pass
     return []
 
@@ -292,7 +332,14 @@ def check_relay(timeout: float = 10.0) -> SectionReport:
         steps = asyncio.run(
             _relay_probe(creds.cloud_url, creds.device_token, models, timeout=timeout)
         )
-    except Exception as exc:
+    except (
+        OSError,
+        RuntimeError,
+        WebSocketException,
+        ValueError,
+        asyncio.TimeoutError,
+        EOFError,
+    ) as exc:
         detail = f"{type(exc).__name__}: {exc}"
         hint = "Check network / cloud URL"
         if "4401" in str(exc) or "401" in str(exc):
@@ -370,7 +417,15 @@ def check_relay(timeout: float = 10.0) -> SectionReport:
                     "no local models to compare",
                 )
             )
-    except Exception as exc:
+    except (
+        httpx.HTTPError,
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        RuntimeError,
+    ) as exc:
         sec.add(
             CheckResult.fail(
                 "Cloud /v1/models includes local models", f"{type(exc).__name__}: {exc}"
@@ -481,7 +536,7 @@ def check_security() -> SectionReport:
                     hint="Set OLLA_SECRET before adding provider keys",
                 )
             )
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, TypeError, RuntimeError) as exc:
         sec.add(
             CheckResult.warn(
                 "Secrets are not plaintext", f"{type(exc).__name__}: {exc}"

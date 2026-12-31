@@ -16,8 +16,8 @@ import datetime as dt
 import logging
 import os
 import tempfile
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Iterable
 
 import yaml
 
@@ -55,7 +55,9 @@ class CatalogSnapshot:
 
     def load(self) -> None:
         if not self.path.exists():
-            logger.info("HF catalog snapshot not found at %s — starting empty", self.path)
+            logger.info(
+                "HF catalog snapshot not found at %s — starting empty", self.path
+            )
             self._entries = {}
             return
 
@@ -73,7 +75,7 @@ class CatalogSnapshot:
             try:
                 entry = SnapshotEntry(**raw)
                 entries[entry.router_model_id] = entry
-            except Exception as exc:
+            except (ValueError, TypeError) as exc:
                 logger.warning("Skipping invalid snapshot row: %s", exc)
         self._entries = entries
         logger.info("Loaded %d HF catalog rows from %s", len(self._entries), self.path)
@@ -91,16 +93,17 @@ class CatalogSnapshot:
             "models": rows,
         }
         # Atomic write — never leave a half-flushed file if interrupted.
-        tmp = tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=str(self.path.parent),
-            prefix=".hf_catalog.", suffix=".tmp", delete=False,
-        )
-        try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=str(self.path.parent),
+            prefix=".hf_catalog.",
+            suffix=".tmp",
+            delete=False,
+        ) as tmp:
             yaml.safe_dump(payload, tmp, sort_keys=False, allow_unicode=True)
             tmp.flush()
             os.fsync(tmp.fileno())
-        finally:
-            tmp.close()
         os.replace(tmp.name, self.path)
         logger.info("Wrote %d HF catalog rows to %s", len(rows), self.path)
 
@@ -156,7 +159,10 @@ class CatalogSnapshot:
                 continue
             entry = self._entries[key]
             entry.missing_sync_count += 1
-            if entry.missing_sync_count > MAX_MISSING_SYNCS_BEFORE_DROP and not entry.manually_added:
+            if (
+                entry.missing_sync_count > MAX_MISSING_SYNCS_BEFORE_DROP
+                and not entry.manually_added
+            ):
                 del self._entries[key]
                 dropped += 1
 
@@ -186,12 +192,17 @@ class CatalogSnapshot:
         if supports_tools is not None:
             out = [e for e in out if e.supports_tools == supports_tools]
         if supports_structured_output is not None:
-            out = [e for e in out if e.supports_structured_output == supports_structured_output]
+            out = [
+                e
+                for e in out
+                if e.supports_structured_output == supports_structured_output
+            ]
         if free_credit_only:
             out = [e for e in out if e.cost_marker in ("free", "cheap", "unknown")]
         if max_price_per_1m is not None:
             out = [
-                e for e in out
+                e
+                for e in out
                 if (e.input_price_per_1m or 0.0) <= max_price_per_1m
                 and (e.output_price_per_1m or 0.0) <= max_price_per_1m
             ]

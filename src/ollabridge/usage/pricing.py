@@ -25,9 +25,10 @@ from __future__ import annotations
 
 import datetime as dt
 import fnmatch
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any
 
 import yaml
 
@@ -42,7 +43,7 @@ _DIMENSION_PRICE = {
 }
 
 
-def _date(value: Any) -> Optional[dt.date]:
+def _date(value: Any) -> dt.date | None:
     if value is None or value == "":
         return None
     if isinstance(value, dt.datetime):
@@ -57,8 +58,8 @@ class PriceEntry:
     provider: str
     model: str
     prices: Mapping[str, int]
-    effective_from: Optional[dt.date] = None
-    effective_to: Optional[dt.date] = None
+    effective_from: dt.date | None = None
+    effective_to: dt.date | None = None
 
     def matches(self, provider: str, model: str, day: dt.date) -> bool:
         if self.provider != provider.lower():
@@ -73,12 +74,12 @@ class PriceEntry:
 @dataclass
 class PriceCatalog:
     version: str = "empty"
-    entries: List[PriceEntry] = field(default_factory=list)
+    entries: list[PriceEntry] = field(default_factory=list)
 
     @classmethod
-    def from_dict(cls, data: Optional[Mapping[str, Any]]) -> "PriceCatalog":
+    def from_dict(cls, data: Mapping[str, Any] | None) -> PriceCatalog:
         data = data or {}
-        entries: List[PriceEntry] = []
+        entries: list[PriceEntry] = []
         for row in data.get("prices") or []:
             prices = {
                 str(k): int(v)
@@ -104,25 +105,29 @@ class PriceCatalog:
         return cls(version=str(data.get("version") or "empty"), entries=entries)
 
     @classmethod
-    def from_file(cls, path: Path | str) -> "PriceCatalog":
+    def from_file(cls, path: Path | str) -> PriceCatalog:
         return cls.from_dict(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "version": self.version,
             "prices": [
                 {
                     "provider": e.provider,
                     "model": e.model,
-                    "effective_from": e.effective_from.isoformat() if e.effective_from else None,
-                    "effective_to": e.effective_to.isoformat() if e.effective_to else None,
+                    "effective_from": (
+                        e.effective_from.isoformat() if e.effective_from else None
+                    ),
+                    "effective_to": (
+                        e.effective_to.isoformat() if e.effective_to else None
+                    ),
                     "per_million_micro_usd": dict(e.prices),
                 }
                 for e in self.entries
             ],
         }
 
-    def find(self, provider: str, model: Optional[str], day: dt.date) -> Optional[PriceEntry]:
+    def find(self, provider: str, model: str | None, day: dt.date) -> PriceEntry | None:
         """First matching entry; list more specific patterns first."""
         if not model:
             return None
@@ -132,8 +137,8 @@ class PriceCatalog:
         return None
 
     def cost_micro(
-        self, provider: str, model: Optional[str], usage: Usage, day: dt.date
-    ) -> Tuple[Optional[int], Optional[str]]:
+        self, provider: str, model: str | None, usage: Usage, day: dt.date
+    ) -> tuple[int | None, str | None]:
         """``(micro_usd, pricing_version)`` or ``(None, None)`` when unpriced.
 
         Integer arithmetic throughout; rounded half-up once, on the total.

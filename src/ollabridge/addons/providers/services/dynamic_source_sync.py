@@ -18,6 +18,7 @@ gates model listing.
 Everything here is additive and best-effort: with no registry (addon disabled)
 the functions no-op, and they never raise into a request or startup path.
 """
+
 from __future__ import annotations
 
 import logging
@@ -153,7 +154,9 @@ def build_adapter(
     adapter_cls = _openai_adapter_for(kind)
     headers = _request_headers(rec)
     if headers and issubclass(adapter_cls, OpenAICompatibleAdapter):
-        return adapter_cls(base_url=base_url, api_key=secret or None, extra_headers=headers)
+        return adapter_cls(
+            base_url=base_url, api_key=secret or None, extra_headers=headers
+        )
     return adapter_cls(base_url=base_url, api_key=secret or None)
 
 
@@ -215,9 +218,11 @@ def normalize_models(rec: ProviderRecord, models: list[dict]) -> list[dict]:
                 # pinned it deliberately — but it is never auto-selected.
                 "deprecated": deprecated,
                 "lifecycle": m.get("lifecycle") or [],
-                "status": "deprecated"
-                if deprecated
-                else ("available" if m.get("active", True) else "inactive"),
+                "status": (
+                    "deprecated"
+                    if deprecated
+                    else ("available" if m.get("active", True) else "inactive")
+                ),
                 "stale": False,
                 "capabilities": {"chat": category == "chat"},
                 "category": category,

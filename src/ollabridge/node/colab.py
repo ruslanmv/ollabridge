@@ -22,12 +22,12 @@ The notebook pairs and connects by shelling out to the existing
 from __future__ import annotations
 
 import shutil
+import subprocess
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Iterable, Optional
 
 from ollabridge.cloud.device_config import (
-    CloudDeviceCredentials,
     _default_path,
     load_cloud_device_credentials,
 )
@@ -41,9 +41,10 @@ _DEFAULT_RUNTIME_URL = "http://127.0.0.1:11434"
 # 1. Runtime selection
 # --------------------------------------------------------------------------- #
 
+
 @dataclass(frozen=True)
 class RuntimePlan:
-    runtime: str          # "chat" | "image" | "video"
+    runtime: str  # "chat" | "image" | "video"
     uses_ollama: bool
     uses_comfyui: bool
     gen_enabled: bool
@@ -60,15 +61,18 @@ def normalize_runtime(runtime: str) -> str:
 def plan_runtime(
     runtime: str,
     *,
-    comfyui_url: Optional[str] = None,
-    workflows_dir: Optional[str] = None,
+    comfyui_url: str | None = None,
+    workflows_dir: str | None = None,
 ) -> RuntimePlan:
     """Resolve the runtime and the environment it needs. Chat runs on Ollama;
     image/video run on ComfyUI and set the generation opt-in flag."""
     r = normalize_runtime(runtime)
     if r == "chat":
         return RuntimePlan(
-            runtime=r, uses_ollama=True, uses_comfyui=False, gen_enabled=False,
+            runtime=r,
+            uses_ollama=True,
+            uses_comfyui=False,
+            gen_enabled=False,
             env={"OLLABRIDGE_NODE_GEN_ENABLED": "false"},
         )
     env = {"OLLABRIDGE_NODE_GEN_ENABLED": "true"}
@@ -77,13 +81,18 @@ def plan_runtime(
     if workflows_dir:
         env["OLLABRIDGE_COMFYUI_WORKFLOWS_DIR"] = str(workflows_dir)
     return RuntimePlan(
-        runtime=r, uses_ollama=False, uses_comfyui=True, gen_enabled=True, env=env,
+        runtime=r,
+        uses_ollama=False,
+        uses_comfyui=True,
+        gen_enabled=True,
+        env=env,
     )
 
 
-def apply_runtime_env(plan: RuntimePlan, environ: Optional[dict] = None) -> None:
+def apply_runtime_env(plan: RuntimePlan, environ: dict | None = None) -> None:
     """Apply the plan's env (mutates ``os.environ`` unless another dict is given)."""
     import os
+
     target = environ if environ is not None else os.environ
     target.update(plan.env)
 
@@ -92,12 +101,13 @@ def apply_runtime_env(plan: RuntimePlan, environ: Optional[dict] = None) -> None
 # 2. Model selection (before downloading)
 # --------------------------------------------------------------------------- #
 
+
 @dataclass(frozen=True)
 class ModelSelection:
     runtime: str
-    chat_models: list[str]         # to pull via Ollama
-    gen_models: list[str]          # recognised generation models (workflow known)
-    unknown: list[str]             # requested generation models with no workflow
+    chat_models: list[str]  # to pull via Ollama
+    gen_models: list[str]  # recognised generation models (workflow known)
+    unknown: list[str]  # requested generation models with no workflow
 
     @property
     def ok(self) -> bool:
@@ -116,7 +126,6 @@ def select_models(runtime: str, requested: Iterable[str]) -> ModelSelection:
     if r == "chat":
         return ModelSelection(runtime=r, chat_models=reqs, gen_models=[], unknown=[])
 
-    known = set(gen_config.MODEL_WORKFLOWS)
     want_task = "image" if r == "image" else "video"
     gen, unknown = [], []
     for m in reqs:
@@ -129,7 +138,7 @@ def select_models(runtime: str, requested: Iterable[str]) -> ModelSelection:
 
 
 def pull_chat_models(
-    models: Iterable[str], *, ensure: Optional[Callable[[str], object]] = None
+    models: Iterable[str], *, ensure: Callable[[str], object] | None = None
 ) -> list[str]:
     """Download the selected chat models (Ollama). ``ensure`` is injectable so
     tests don't hit the network; defaults to the real installer."""
@@ -146,7 +155,8 @@ def pull_chat_models(
 # 3. Node identity reuse (across ephemeral Colab runtimes)
 # --------------------------------------------------------------------------- #
 
-def identity_status(*, path: Optional[Path] = None) -> dict:
+
+def identity_status(*, path: Path | None = None) -> dict:
     creds = load_cloud_device_credentials(path)
     return {
         "paired": creds is not None,
@@ -155,7 +165,7 @@ def identity_status(*, path: Optional[Path] = None) -> dict:
     }
 
 
-def stash_identity(dest_dir: str | Path, *, path: Optional[Path] = None) -> Optional[Path]:
+def stash_identity(dest_dir: str | Path, *, path: Path | None = None) -> Path | None:
     """Copy the paired credential to a persistent location (e.g. Drive) so the
     next runtime can reuse the same device instead of re-pairing. Returns the
     destination path, or None if there's nothing to stash."""
@@ -168,12 +178,12 @@ def stash_identity(dest_dir: str | Path, *, path: Optional[Path] = None) -> Opti
     shutil.copy2(src, dest)
     try:
         dest.chmod(0o600)
-    except Exception:
+    except OSError:
         pass
     return dest
 
 
-def restore_identity(src_dir: str | Path, *, path: Optional[Path] = None) -> Optional[Path]:
+def restore_identity(src_dir: str | Path, *, path: Path | None = None) -> Path | None:
     """Restore a stashed credential into place if none exists locally. Returns
     the restored path, or None if there was nothing to restore / one already
     exists (existing identity is never overwritten)."""
@@ -187,7 +197,7 @@ def restore_identity(src_dir: str | Path, *, path: Optional[Path] = None) -> Opt
     shutil.copy2(src, dest)
     try:
         Path(dest).chmod(0o600)
-    except Exception:
+    except OSError:
         pass
     return Path(dest)
 
@@ -196,11 +206,12 @@ def restore_identity(src_dir: str | Path, *, path: Optional[Path] = None) -> Opt
 # 4. Capability manifest (for display / advertisement)
 # --------------------------------------------------------------------------- #
 
+
 def capability_manifest(
     runtime: str,
     *,
-    chat_models: Optional[Iterable[str]] = None,
-    node_id: Optional[str] = None,
+    chat_models: Iterable[str] | None = None,
+    node_id: str | None = None,
     platform: str = "colab",
 ) -> dict:
     """A human-readable manifest of what this node will advertise. Mirrors the
@@ -208,6 +219,7 @@ def capability_manifest(
     r = normalize_runtime(runtime)
     if node_id is None:
         from ollabridge.node.agent import default_node_id
+
         node_id = default_node_id()
 
     if r == "chat":
@@ -218,13 +230,9 @@ def capability_manifest(
     else:
         # Only generation models whose workflow file is actually present.
         want_task = "image" if r == "image" else "video"
-        models = [
-            m for m in _catalog_models() if m["task"] == want_task
-        ]
+        models = [m for m in _catalog_models() if m["task"] == want_task]
 
-    capabilities = sorted({m["task"] for m in models}) or [
-        "chat" if r == "chat" else r
-    ]
+    capabilities = sorted({m["task"] for m in models}) or ["chat" if r == "chat" else r]
     return {
         "node_id": node_id,
         "platform": platform,
@@ -239,6 +247,7 @@ def _catalog_models() -> list[dict]:
     """Generation models with a present workflow file (delegates to the node's
     own capability report so the two never drift)."""
     from ollabridge.node import capability_report
+
     return capability_report.image_video_models()
 
 
@@ -246,13 +255,14 @@ def _catalog_models() -> list[dict]:
 # 5. Logs + heartbeat
 # --------------------------------------------------------------------------- #
 
+
 def tail_log(path: str | Path, n: int = 50) -> str:
     """Last ``n`` lines of a log file (empty string if missing/unreadable)."""
     try:
         lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
-    except Exception:
+    except OSError:
         return ""
-    return "\n".join(lines[-max(0, n):])
+    return "\n".join(lines[-max(0, n) :])
 
 
 def connection_state(log_text: str) -> str:
@@ -274,6 +284,7 @@ def connection_state(log_text: str) -> str:
 # 6. Clean termination
 # --------------------------------------------------------------------------- #
 
+
 def terminate(procs: Iterable[object], *, timeout: float = 5.0) -> None:
     """Terminate background processes cleanly (SIGTERM, then SIGKILL on timeout).
     Accepts anything with ``terminate``/``wait``/``kill`` (``subprocess.Popen``);
@@ -283,15 +294,15 @@ def terminate(procs: Iterable[object], *, timeout: float = 5.0) -> None:
         try:
             if getattr(p, "poll", lambda: None)() is None:
                 p.terminate()
-        except Exception:
+        except (OSError, subprocess.SubprocessError, RuntimeError):
             pass
     for p in live:
         try:
             p.wait(timeout=timeout)
-        except Exception:
+        except (OSError, subprocess.SubprocessError, TimeoutError, RuntimeError):
             try:
                 p.kill()
-            except Exception:
+            except (OSError, subprocess.SubprocessError, RuntimeError):
                 pass
 
 
@@ -299,19 +310,25 @@ def terminate(procs: Iterable[object], *, timeout: float = 5.0) -> None:
 # 7. Pair / connect command builders
 # --------------------------------------------------------------------------- #
 
-def pair_command(cloud: str, *, runtime_base_url: str = _DEFAULT_RUNTIME_URL) -> list[str]:
+
+def pair_command(
+    cloud: str, *, runtime_base_url: str = _DEFAULT_RUNTIME_URL
+) -> list[str]:
     """argv for ``ollabridge-node cloud-pair`` (device-code pairing)."""
     if not cloud:
         raise ValueError("cloud URL is required")
     return [
-        "ollabridge-node", "cloud-pair",
-        "--cloud", cloud.rstrip("/"),
-        "--runtime", runtime_base_url,
+        "ollabridge-node",
+        "cloud-pair",
+        "--cloud",
+        cloud.rstrip("/"),
+        "--runtime",
+        runtime_base_url,
     ]
 
 
 def connect_command(
-    cloud: Optional[str] = None, *, runtime_base_url: str = _DEFAULT_RUNTIME_URL
+    cloud: str | None = None, *, runtime_base_url: str = _DEFAULT_RUNTIME_URL
 ) -> list[str]:
     """argv for ``ollabridge-node cloud-connect`` (uses saved identity unless
     ``cloud`` is given to override)."""

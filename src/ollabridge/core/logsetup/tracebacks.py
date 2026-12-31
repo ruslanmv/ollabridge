@@ -30,7 +30,7 @@ def _suppressed_modules() -> list[ModuleType]:
         for name in _FRAMEWORKS:
             try:
                 mods.append(importlib.import_module(name))
-            except Exception:
+            except (ImportError, OSError):
                 continue
         _suppress_cache = mods
     return _suppress_cache
@@ -79,5 +79,13 @@ def format_rich(exc_info: Any, *, color: bool, width: int) -> str:
         )
         console.print(renderable)
         return buf.getvalue().rstrip("\n")
-    except Exception:
+    except (
+        ImportError,
+        OSError,
+        ValueError,
+        TypeError,
+        AttributeError,
+        RuntimeError,
+        LookupError,
+    ):
         return format_plain(exc_info)

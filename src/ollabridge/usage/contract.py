@@ -15,7 +15,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 import uuid
-from typing import Dict, Literal, Optional
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -41,7 +41,7 @@ Measurement = Literal[
 Status = Literal["completed", "failed", "interrupted"]
 
 #: Higher wins when the same event arrives twice.
-MEASUREMENT_RANK: Dict[str, int] = {
+MEASUREMENT_RANK: dict[str, int] = {
     "unavailable": 0,
     "estimated": 1,
     "locally_observed": 2,
@@ -50,7 +50,7 @@ MEASUREMENT_RANK: Dict[str, int] = {
 }
 
 #: Dashboard badge for each measurement class.
-MEASUREMENT_BADGE: Dict[str, str] = {
+MEASUREMENT_BADGE: dict[str, str] = {
     "provider_billed": "verified",
     "provider_reported": "verified",
     "locally_observed": "observed",
@@ -76,7 +76,7 @@ def new_event_id() -> str:
     return f"att_{uuid.uuid4().hex}"
 
 
-def clean_label(value: Optional[str], max_len: int = 128) -> Optional[str]:
+def clean_label(value: str | None, max_len: int = 128) -> str | None:
     """Reduce a caller-supplied label to a safe, bounded token.
 
     Labels arrive from headers and telemetry, so they are treated as hostile:
@@ -95,20 +95,20 @@ class _Strict(BaseModel):
 class Usage(_Strict):
     """Disjoint token dimensions. ``None`` means unknown, never zero."""
 
-    input_tokens: Optional[int] = Field(default=None, ge=0, le=_MAX_INT)
-    cache_read_tokens: Optional[int] = Field(default=None, ge=0, le=_MAX_INT)
-    cache_write_tokens: Optional[int] = Field(default=None, ge=0, le=_MAX_INT)
-    output_tokens: Optional[int] = Field(default=None, ge=0, le=_MAX_INT)
-    reasoning_tokens: Optional[int] = Field(default=None, ge=0, le=_MAX_INT)
+    input_tokens: int | None = Field(default=None, ge=0, le=_MAX_INT)
+    cache_read_tokens: int | None = Field(default=None, ge=0, le=_MAX_INT)
+    cache_write_tokens: int | None = Field(default=None, ge=0, le=_MAX_INT)
+    output_tokens: int | None = Field(default=None, ge=0, le=_MAX_INT)
+    reasoning_tokens: int | None = Field(default=None, ge=0, le=_MAX_INT)
     #: Non-token billable units, e.g. ``{"gpu_seconds": 12.5, "images": 1}``.
-    other_units: Dict[str, float] = Field(default_factory=dict)
+    other_units: dict[str, float] = Field(default_factory=dict)
 
     @field_validator("other_units")
     @classmethod
-    def _bounded_units(cls, value: Dict[str, float]) -> Dict[str, float]:
+    def _bounded_units(cls, value: dict[str, float]) -> dict[str, float]:
         if len(value) > 8:
             raise ValueError("other_units accepts at most 8 entries")
-        out: Dict[str, float] = {}
+        out: dict[str, float] = {}
         for key, amount in value.items():
             label = clean_label(key, 32)
             if not label or amount < 0:
@@ -121,7 +121,7 @@ class Usage(_Strict):
         return any(getattr(self, d) is not None for d in TOKEN_DIMENSIONS)
 
     @property
-    def total_tokens(self) -> Optional[int]:
+    def total_tokens(self) -> int | None:
         """Sum of the dimensions that are known; ``None`` if none are."""
         if not self.known:
             return None
@@ -133,31 +133,33 @@ class Cost(_Strict):
 
     currency: Literal["USD"] = "USD"
     #: Catalog price × tokens, or a client tool's own estimate.
-    estimated_micro: Optional[int] = Field(default=None, ge=0, le=_MAX_INT)
+    estimated_micro: int | None = Field(default=None, ge=0, le=_MAX_INT)
     #: Charge stated by the party that bills the call (e.g. OpenRouter).
-    provider_reported_micro: Optional[int] = Field(default=None, ge=0, le=_MAX_INT)
-    pricing_version: Optional[str] = Field(default=None, max_length=64)
+    provider_reported_micro: int | None = Field(default=None, ge=0, le=_MAX_INT)
+    pricing_version: str | None = Field(default=None, max_length=64)
 
 
 class UsageEvent(_Strict):
     schema_version: Literal[1] = SCHEMA_VERSION
     event_id: str = Field(default_factory=new_event_id)
-    trace_id: Optional[str] = None
-    task_id: Optional[str] = None
-    parent_event_id: Optional[str] = None
-    occurred_at: dt.datetime = Field(default_factory=lambda: dt.datetime.now(dt.timezone.utc))
+    trace_id: str | None = None
+    task_id: str | None = None
+    parent_event_id: str | None = None
+    occurred_at: dt.datetime = Field(
+        default_factory=lambda: dt.datetime.now(dt.timezone.utc)
+    )
 
     source: Source
-    device_id: Optional[str] = None
-    application_id: Optional[str] = None
-    agent_id: Optional[str] = None
-    account_ref: Optional[str] = None
+    device_id: str | None = None
+    application_id: str | None = None
+    agent_id: str | None = None
+    account_ref: str | None = None
 
     provider: str
     #: Who charges for the call. Defaults to ``provider``.
-    billing_provider: Optional[str] = None
-    model: Optional[str] = None
-    requested_model: Optional[str] = None
+    billing_provider: str | None = None
+    model: str | None = None
+    requested_model: str | None = None
     execution: Execution = "provider_api"
     billing_mode: BillingMode = "api"
 
@@ -166,13 +168,13 @@ class UsageEvent(_Strict):
     cost: Cost = Field(default_factory=Cost)
 
     status: Status = "completed"
-    error_category: Optional[str] = None
+    error_category: str | None = None
     streamed: bool = False
-    latency_ms: Optional[int] = Field(default=None, ge=0, le=86_400_000)
+    latency_ms: int | None = Field(default=None, ge=0, le=86_400_000)
 
     @field_validator("event_id", "trace_id", "task_id", "parent_event_id", "device_id")
     @classmethod
-    def _valid_id(cls, value: Optional[str]) -> Optional[str]:
+    def _valid_id(cls, value: str | None) -> str | None:
         if value is None:
             return None
         if not _ID_RE.match(value):
@@ -180,11 +182,16 @@ class UsageEvent(_Strict):
         return value
 
     @field_validator(
-        "application_id", "agent_id", "account_ref", "billing_provider",
-        "model", "requested_model", "error_category",
+        "application_id",
+        "agent_id",
+        "account_ref",
+        "billing_provider",
+        "model",
+        "requested_model",
+        "error_category",
     )
     @classmethod
-    def _clean_optional(cls, value: Optional[str]) -> Optional[str]:
+    def _clean_optional(cls, value: str | None) -> str | None:
         return clean_label(value)
 
     @field_validator("provider")

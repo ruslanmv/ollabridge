@@ -34,7 +34,7 @@ def data_dir() -> Path:
             from ollabridge.core.settings import settings
 
             base = Path(settings.DATA_DIR).expanduser()
-        except Exception:
+        except (ImportError, ValueError, OSError, RuntimeError):
             base = Path.home() / ".ollabridge"
     base.mkdir(parents=True, exist_ok=True)
     return base

@@ -15,7 +15,6 @@ import threading
 import uuid
 from contextlib import closing
 from pathlib import Path
-from typing import Optional
 
 from pydantic import BaseModel, Field
 
@@ -59,24 +58,24 @@ class TraceRecord(BaseModel):
             timespec="milliseconds"
         )
     )
-    path: Optional[str] = None
-    user_id: Optional[str] = None
-    project_id: Optional[str] = None
-    client_type: Optional[str] = None
-    requested_model: Optional[str] = None
-    resolved_model: Optional[str] = None
-    provider: Optional[str] = None
-    device: Optional[str] = None
-    route_policy: Optional[str] = None
+    path: str | None = None
+    user_id: str | None = None
+    project_id: str | None = None
+    client_type: str | None = None
+    requested_model: str | None = None
+    resolved_model: str | None = None
+    provider: str | None = None
+    device: str | None = None
+    route_policy: str | None = None
     cloud_relay: bool = False
     fallback_used: bool = False
     prompt_logging: bool = False
-    tokens_in: Optional[int] = None
-    tokens_out: Optional[int] = None
-    latency_ms: Optional[int] = None
-    estimated_cost_usd: Optional[float] = None
+    tokens_in: int | None = None
+    tokens_out: int | None = None
+    latency_ms: int | None = None
+    estimated_cost_usd: float | None = None
     ok: bool = True
-    error_category: Optional[str] = None
+    error_category: str | None = None
 
     def to_json(self) -> str:
         return json.dumps(self.model_dump(), indent=2)

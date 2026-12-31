@@ -32,7 +32,11 @@ from typing import IO, Any
 from ollabridge.core.logsetup import tracebacks
 from ollabridge.core.logsetup._text import format_value, short_request_id
 from ollabridge.core.logsetup.components import WIDTH
-from ollabridge.core.logsetup.filters import CONTEXT_KEYS_ATTR, ONCE_KEY, record_component
+from ollabridge.core.logsetup.filters import (
+    CONTEXT_KEYS_ATTR,
+    ONCE_KEY,
+    record_component,
+)
 from ollabridge.core.logsetup.uvicorn_logs import TEXT_HIDE_ATTR
 from ollabridge.core.redact import redact_mapping, redact_text
 
@@ -85,7 +89,7 @@ def _enable_windows_vt(stream: IO[str]) -> bool:
         if mode.value & 0x0004:  # ENABLE_VIRTUAL_TERMINAL_PROCESSING
             return True
         return bool(kernel32.SetConsoleMode(handle, mode.value | 0x0004))
-    except Exception:
+    except (ImportError, OSError, AttributeError, ValueError, TypeError):
         return False
 
 
@@ -99,7 +103,7 @@ def supports_color(stream: IO[str] | None) -> bool:
         return False
     try:
         tty = bool(stream.isatty())
-    except Exception:
+    except (OSError, ValueError, AttributeError, TypeError):
         tty = False
     if not tty:
         return False
@@ -123,7 +127,7 @@ def resolve_layout(fmt: str, stream: IO[str] | None) -> tuple[str, bool]:
 def _terminal_width(default: int = 100) -> int:
     try:
         return shutil.get_terminal_size((default, 24)).columns
-    except Exception:
+    except (OSError, ValueError):
         return default
 
 
@@ -140,7 +144,9 @@ def _redact_value(value: Any) -> Any:
     return value
 
 
-def record_fields(record: logging.LogRecord, *, for_text: bool) -> list[tuple[str, Any]]:
+def record_fields(
+    record: logging.LogRecord, *, for_text: bool
+) -> list[tuple[str, Any]]:
     """The record's fields: bound context first, then ``extra=`` values."""
     ctx_keys = getattr(record, CONTEXT_KEYS_ATTR, ())
     hidden = set(getattr(record, TEXT_HIDE_ATTR, ())) if for_text else set()
@@ -182,7 +188,9 @@ class _Base(logging.Formatter):
 class PrettyFormatter(_Base):
     """Aligned, coloured console lines: time · level · component · message · fields."""
 
-    def __init__(self, *, color: bool = True, utc: bool = False, width: int | None = None) -> None:
+    def __init__(
+        self, *, color: bool = True, utc: bool = False, width: int | None = None
+    ) -> None:
         super().__init__(utc=utc)
         self.color = color
         self.width = width
@@ -204,8 +212,7 @@ class PrettyFormatter(_Base):
         if not self.color:
             return f"{head}{body} {fill}"
         return (
-            f"{_GREY}── {_RESET}{_BOLD}{title}{_RESET}"
-            f"{_GREY}{body} {fill}{_RESET}"
+            f"{_GREY}── {_RESET}{_BOLD}{title}{_RESET}" f"{_GREY}{body} {fill}{_RESET}"
         )
 
     def _header(self, record: logging.LogRecord) -> str:
@@ -260,7 +267,9 @@ class PrettyFormatter(_Base):
             line += "  " + fields
         if record.exc_info and record.exc_info[0] is not None:
             width = min(self.width or _terminal_width(), 120)
-            line += "\n" + tracebacks.format_rich(record.exc_info, color=self.color, width=width)
+            line += "\n" + tracebacks.format_rich(
+                record.exc_info, color=self.color, width=width
+            )
         elif record.exc_text:
             line += "\n" + redact_text(record.exc_text)
         if record.stack_info:
@@ -307,7 +316,7 @@ def _version() -> str:
         from ollabridge import __version__
 
         return str(__version__)
-    except Exception:
+    except (ImportError, AttributeError):
         return "unknown"
 
 
@@ -327,7 +336,9 @@ class JsonFormatter(_Base):
             "msg": record_message(record),
         }
         for key, value in record_fields(record, for_text=False):
-            obj[f"x_{key}" if key in _JSON_CORE or key in ("pid", "version") else key] = value
+            obj[
+                f"x_{key}" if key in _JSON_CORE or key in ("pid", "version") else key
+            ] = value
         obj["pid"] = record.process
         obj["version"] = self.version
         if record.exc_info and record.exc_info[0] is not None:

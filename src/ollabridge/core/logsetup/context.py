@@ -20,7 +20,9 @@ from types import MappingProxyType
 from typing import Any
 
 _EMPTY: Mapping[str, Any] = MappingProxyType({})
-_FIELDS: ContextVar[Mapping[str, Any]] = ContextVar("ollabridge_log_fields", default=_EMPTY)
+_FIELDS: ContextVar[Mapping[str, Any]] = ContextVar(
+    "ollabridge_log_fields", default=_EMPTY
+)
 
 
 def current() -> Mapping[str, Any]:

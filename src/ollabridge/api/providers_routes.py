@@ -27,7 +27,7 @@ gateway's existing pairing-aware auth.
 from __future__ import annotations
 
 import logging
-from typing import Any, Optional
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
@@ -49,7 +49,7 @@ router = APIRouter(prefix="/admin/providers", tags=["providers"])
 
 class HuggingFaceConnectRequest(BaseModel):
     token: str = Field(..., min_length=4, description="HF access token (hf_...)")
-    bill_to: Optional[str] = Field(
+    bill_to: str | None = Field(
         default=None, description="HF org slug to bill against (X-HF-Bill-To)"
     )
     mode: str = Field(
@@ -115,17 +115,21 @@ def _provider_summary(config, state) -> dict:
         "credential_env": config.credential_env,
         "tags": list(config.tags),
         "notes": config.notes,
-        "state": {
-            "health": state.health.value,
-            "avg_latency_ms": round(state.avg_latency_ms, 1),
-            "request_count": state.request_count,
-            "token_count": state.token_count,
-            "consecutive_failures": state.consecutive_failures,
-            "monthly_tokens_used": state.monthly_tokens_used,
-            "monthly_requests_used": state.monthly_requests_used,
-            "is_quota_exhausted": state.is_quota_exhausted,
-            "last_error": state.last_error,
-        } if state else None,
+        "state": (
+            {
+                "health": state.health.value,
+                "avg_latency_ms": round(state.avg_latency_ms, 1),
+                "request_count": state.request_count,
+                "token_count": state.token_count,
+                "consecutive_failures": state.consecutive_failures,
+                "monthly_tokens_used": state.monthly_tokens_used,
+                "monthly_requests_used": state.monthly_requests_used,
+                "is_quota_exhausted": state.is_quota_exhausted,
+                "last_error": state.last_error,
+            }
+            if state
+            else None
+        ),
     }
 
 
@@ -161,7 +165,9 @@ async def get_provider(provider_id: str, request: Request) -> dict[str, Any]:
     registry = _registry(request)
     config = registry.get_config(provider_id)
     if not config:
-        raise HTTPException(status_code=404, detail=f"provider '{provider_id}' not found")
+        raise HTTPException(
+            status_code=404, detail=f"provider '{provider_id}' not found"
+        )
     state = registry.get_state(provider_id)
     return _provider_summary(config, state)
 
@@ -171,7 +177,9 @@ async def enable_provider(provider_id: str, request: Request) -> dict[str, Any]:
     registry = _registry(request)
     config = registry.get_config(provider_id)
     if not config:
-        raise HTTPException(status_code=404, detail=f"provider '{provider_id}' not found")
+        raise HTTPException(
+            status_code=404, detail=f"provider '{provider_id}' not found"
+        )
     config.enabled = True
     return {"ok": True, "provider": provider_id, "enabled": True}
 
@@ -181,7 +189,9 @@ async def disable_provider(provider_id: str, request: Request) -> dict[str, Any]
     registry = _registry(request)
     config = registry.get_config(provider_id)
     if not config:
-        raise HTTPException(status_code=404, detail=f"provider '{provider_id}' not found")
+        raise HTTPException(
+            status_code=404, detail=f"provider '{provider_id}' not found"
+        )
     config.enabled = False
     return {"ok": True, "provider": provider_id, "enabled": False}
 
@@ -189,7 +199,7 @@ async def disable_provider(provider_id: str, request: Request) -> dict[str, Any]
 @router.post("/test", dependencies=[Depends(require_api_key)])
 async def test_provider_route(
     request: Request,
-    body: ProviderTestRequest = Body(...),
+    body: ProviderTestRequest,
 ) -> dict[str, Any]:
     """Send a tiny prompt through the router for the given model/alias.
 
@@ -233,7 +243,7 @@ async def test_provider_route(
 @router.post("/huggingface/connect", dependencies=[Depends(require_api_key)])
 async def hf_connect(
     request: Request,
-    body: HuggingFaceConnectRequest = Body(...),
+    body: HuggingFaceConnectRequest,
 ) -> dict[str, Any]:
     """Persist the HF token (encrypted) and hot-swap it into the running adapter."""
     store = _secret_store(request)
@@ -303,7 +313,8 @@ async def hf_status(request: Request) -> dict[str, Any]:
                     "aliases_written": last.aliases_written,
                     "error": last.error,
                 }
-                if last else None
+                if last
+                else None
             ),
         },
     }
@@ -312,7 +323,7 @@ async def hf_status(request: Request) -> dict[str, Any]:
 @router.post("/huggingface/refresh", dependencies=[Depends(require_api_key)])
 async def hf_refresh(
     request: Request,
-    body: RefreshRequest = Body(default_factory=RefreshRequest),
+    body: Annotated[RefreshRequest, Body(default_factory=RefreshRequest)],
 ) -> dict[str, Any]:
     _, sync = _hf_components(request)
     # Use the user's token if connected; refresh works anonymously too.
@@ -336,7 +347,10 @@ async def hf_refresh(
 @router.get("/huggingface/models", dependencies=[Depends(require_api_key)])
 async def hf_models(
     request: Request,
-    task: str | None = Query(default=None, description="chat-completion | vlm | image-generation | video-generation"),
+    task: str | None = Query(
+        default=None,
+        description="chat-completion | vlm | image-generation | video-generation",
+    ),
     supports_tools: bool | None = Query(default=None),
     supports_structured_output: bool | None = Query(default=None),
     free_credit_only: bool = Query(default=False),
@@ -363,10 +377,14 @@ async def hf_models(
 
 
 @router.get("/huggingface/recommendations", dependencies=[Depends(require_api_key)])
-async def hf_recommendations(request: Request, n: int = Query(default=3, ge=1, le=10)) -> dict[str, Any]:
+async def hf_recommendations(
+    request: Request, n: int = Query(default=3, ge=1, le=10)
+) -> dict[str, Any]:
     """Top-N entries per capability bucket — drives the Discover UI."""
     snapshot, _ = _hf_components(request)
-    from ollabridge.addons.providers.hf_catalog.alias_writer import build_managed_aliases
+    from ollabridge.addons.providers.hf_catalog.alias_writer import (
+        build_managed_aliases,
+    )
 
     managed = build_managed_aliases(snapshot.list_entries())
     # Cap each bucket to ``n`` for the UI.
@@ -414,7 +432,9 @@ async def sync_to_cloud(request: Request) -> dict[str, Any]:
         hf_status_payload = {
             "connected": bool(secret_store and secret_store.has("huggingface")),
             "mode": secret_store.get("huggingface_mode") if secret_store else None,
-            "bill_to": secret_store.get("huggingface_bill_to") if secret_store else None,
+            "bill_to": (
+                secret_store.get("huggingface_bill_to") if secret_store else None
+            ),
             "encrypted_at_rest": bool(secret_store and secret_store.is_encrypted),
             "catalog": {"entries": snapshot.entry_count},
         }
@@ -428,7 +448,9 @@ async def sync_to_cloud(request: Request) -> dict[str, Any]:
 
     try:
         ack = await push_to_cloud(
-            cloud_url=cloud_url, device_token=device_token, payload=payload,
+            cloud_url=cloud_url,
+            device_token=device_token,
+            payload=payload,
         )
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc))

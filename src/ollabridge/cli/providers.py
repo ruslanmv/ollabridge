@@ -136,6 +136,14 @@ def providers_list(as_json: bool = typer.Option(False, "--json")):
     console.print(table)
 
 
+_EXTRA_OPTION = typer.Option(
+    None,
+    "--extra",
+    help="Provider-specific config as name=value (repeatable), "
+    "e.g. --extra project_id=2762997c-... for watsonx",
+)
+
+
 @providers_app.command("add")
 def providers_add(
     provider: str = typer.Argument(
@@ -152,12 +160,7 @@ def providers_add(
     base_url: str = typer.Option(
         "", "--base-url", help="Override/required for azure-openai and custom"
     ),
-    extra: list[str] = typer.Option(
-        None,
-        "--extra",
-        help="Provider-specific config as name=value (repeatable), "
-        "e.g. --extra project_id=2762997c-... for watsonx",
-    ),
+    extra: list[str] = _EXTRA_OPTION,
 ):
     """Add a provider credential (stored encrypted, never printed)."""
     from ollabridge.provider_ops import set_secret
@@ -237,12 +240,15 @@ def providers_add(
     console.print(f"[dim]Test it:  ollabridge providers test {name}[/dim]")
 
 
+_VALUES_OPTION = typer.Argument(
+    None, help="name=value pairs, e.g. project_id=2762997c-30dd-4b93-ad9f-dc6bbb5a343c"
+)
+
+
 @providers_app.command("config")
 def providers_config(
     provider: str = typer.Argument(...),
-    values: list[str] = typer.Argument(
-        None, help="name=value pairs, e.g. project_id=2762997c-30dd-4b93-ad9f-dc6bbb5a343c"
-    ),
+    values: list[str] = _VALUES_OPTION,
 ):
     """Show or set a provider's non-secret config (e.g. the watsonx project id).
 

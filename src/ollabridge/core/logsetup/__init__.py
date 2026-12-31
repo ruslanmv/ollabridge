@@ -38,6 +38,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import IO, Any
 
+from ollabridge.core.logsetup import uvicorn_logs
 from ollabridge.core.logsetup._text import format_duration, short_request_id
 from ollabridge.core.logsetup.components import COMPONENTS, component_for
 from ollabridge.core.logsetup.config import (
@@ -53,7 +54,8 @@ from ollabridge.core.logsetup.config import (
     parse_levels,
     validate_cli_levels,
 )
-from ollabridge.core.logsetup.context import bind, current as current_context, log_context, unbind
+from ollabridge.core.logsetup.context import bind, log_context, unbind
+from ollabridge.core.logsetup.context import current as current_context
 from ollabridge.core.logsetup.filters import (
     ALWAYS_KEY,
     ONCE_KEY,
@@ -70,11 +72,14 @@ from ollabridge.core.logsetup.formatters import (
     resolve_layout,
     supports_color,
 )
-from ollabridge.core.logsetup import uvicorn_logs
 from ollabridge.core.logsetup.uvicorn_logs import UvicornFilter
 
 __all__ = [
     "COMPONENTS",
+    "ENV_FORMAT",
+    "ENV_LEVEL",
+    "ENV_LEVELS",
+    "ENV_UTC",
     "FORMATS",
     "HANDLER_NAME",
     "NOISY_LOGGERS",
@@ -153,10 +158,16 @@ def _apply_logger_levels(cfg: LogConfig) -> None:
     rules = cfg.level_map
     for name, floor in NOISY_LOGGERS.items():
         explicit = next(
-            (lvl for key, lvl in rules.items() if name == key or name.startswith(key + ".")),
+            (
+                lvl
+                for key, lvl in rules.items()
+                if name == key or name.startswith(key + ".")
+            ),
             None,
         )
-        logging.getLogger(name).setLevel(explicit if explicit is not None else max(floor, cfg.level))
+        logging.getLogger(name).setLevel(
+            explicit if explicit is not None else max(floor, cfg.level)
+        )
 
 
 def configure_logging(
@@ -253,7 +264,9 @@ def log_session_header(role: str = "gateway", **fields: Any) -> None:
     version = _version()
     lvl = level_name(active.config.level) if active else "info"
     layout = active.layout if active else "plain"
-    rules = ",".join(f"{k}={level_name(v)}" for k, v in (active.config.levels if active else ()))
+    rules = ",".join(
+        f"{k}={level_name(v)}" for k, v in (active.config.levels if active else ())
+    )
     items = [f"pid {os.getpid()}", f"level {lvl}"]
     if rules:
         items.append(f"rules {rules}")
@@ -273,6 +286,13 @@ def log_session_header(role: str = "gateway", **fields: Any) -> None:
         extra["log_levels"] = rules
     extra.update({k: v for k, v in fields.items() if v is not None})
     record = log.makeRecord(
-        log.name, logging.INFO, __file__, 0, "OllaBridge %s %s started", (version, role), None, extra=extra
+        log.name,
+        logging.INFO,
+        __file__,
+        0,
+        "OllaBridge %s %s started",
+        (version, role),
+        None,
+        extra=extra,
     )
     log.handle(record)

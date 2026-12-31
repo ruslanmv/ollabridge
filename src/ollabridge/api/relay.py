@@ -76,15 +76,21 @@ class RelayHub:
                         queue.put_nowait(None)
         await self.registry.remove(node_id)
 
-    async def request(self, node_id: str, op: str, payload: dict[str, Any], *, timeout_s: float = 120) -> dict[str, Any]:
+    async def request(
+        self, node_id: str, op: str, payload: dict[str, Any], *, timeout_s: float = 120
+    ) -> dict[str, Any]:
         async with self._lock:
             conn = self._conns.get(node_id)
             if not conn:
                 raise RuntimeError("node not connected")
             req_id = str(uuid.uuid4())
-            fut: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
+            fut: asyncio.Future[dict[str, Any]] = (
+                asyncio.get_running_loop().create_future()
+            )
             self._pending[req_id] = fut
-            await conn.ws.send_text(json.dumps({"type": "req", "id": req_id, "op": op, "payload": payload}))
+            await conn.ws.send_text(
+                json.dumps({"type": "req", "id": req_id, "op": op, "payload": payload})
+            )
 
         try:
             return await asyncio.wait_for(fut, timeout=timeout_s)
@@ -109,7 +115,9 @@ class RelayHub:
 
     # ── streams ──────────────────────────────────────────────────────────────
 
-    async def open_stream(self, node_id: str, *, maxsize: int = 256) -> tuple[str, asyncio.Queue]:
+    async def open_stream(
+        self, node_id: str, *, maxsize: int = 256
+    ) -> tuple[str, asyncio.Queue]:
         """Register a stream on `node_id` and return its id and inbound queue.
 
         The queue is bounded. An unbounded one turns a browser that stopped reading — a closed
@@ -129,14 +137,18 @@ class RelayHub:
             self._streams.pop(stream_id, None)
             self._stream_node.pop(stream_id, None)
 
-    async def signal(self, node_id: str, stream_id: str, op: str, payload: dict[str, Any]) -> None:
+    async def signal(
+        self, node_id: str, stream_id: str, op: str, payload: dict[str, Any]
+    ) -> None:
         """Send a fire-and-forget frame to a node. Raises if the node is gone."""
         async with self._lock:
             conn = self._conns.get(node_id)
             if not conn:
                 raise RuntimeError("node not connected")
         await conn.ws.send_text(
-            json.dumps({"type": "sig", "stream": stream_id, "op": op, "payload": payload})
+            json.dumps(
+                {"type": "sig", "stream": stream_id, "op": op, "payload": payload}
+            )
         )
 
     async def _deliver_event(self, node_id: str, frame: dict[str, Any]) -> None:
@@ -157,7 +169,7 @@ class RelayHub:
             try:
                 queue.get_nowait()
                 queue.put_nowait(frame.get("payload"))
-            except Exception:
+            except (asyncio.QueueEmpty, asyncio.QueueFull):
                 pass
 
 
@@ -174,7 +186,7 @@ def build_relay_router(*, registry: RuntimeRegistry, hub: RelayHub) -> APIRouter
 
         try:
             verify_join_token(token)
-        except Exception:
+        except (ValueError, TypeError):
             await ws.close(code=4403)
             return
 
@@ -213,7 +225,7 @@ def build_relay_router(*, registry: RuntimeRegistry, hub: RelayHub) -> APIRouter
                 await registry.touch(node_id)
         except WebSocketDisconnect:
             pass
-        except Exception:
+        except (OSError, RuntimeError, ValueError, TypeError, AttributeError, KeyError):
             # Avoid crashing the server; node will reconnect.
             pass
         finally:

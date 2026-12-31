@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 
 import httpx
 
@@ -27,7 +27,7 @@ class DevicePollApproved:
 @dataclass(frozen=True)
 class DevicePoll:
     status: str  # pending|approved|expired
-    approved: Optional[DevicePollApproved] = None
+    approved: DevicePollApproved | None = None
 
 
 class CloudApiClient:
@@ -53,7 +53,9 @@ class CloudApiClient:
         )
 
     def device_poll(self, device_code: str) -> DevicePoll:
-        r = self._client.post(_join(self.cloud_url, "/device/poll"), json={"device_code": device_code})
+        r = self._client.post(
+            _join(self.cloud_url, "/device/poll"), json={"device_code": device_code}
+        )
         r.raise_for_status()
         data: dict[str, Any] = r.json()
         status = str(data.get("status") or "pending")
@@ -61,11 +63,16 @@ class CloudApiClient:
             device_id = data.get("device_id")
             device_token = data.get("device_token")
             if device_id and device_token:
-                return DevicePoll(status="approved", approved=DevicePollApproved(device_id=str(device_id), device_token=str(device_token)))
+                return DevicePoll(
+                    status="approved",
+                    approved=DevicePollApproved(
+                        device_id=str(device_id), device_token=str(device_token)
+                    ),
+                )
         return DevicePoll(status=status, approved=None)
 
     def close(self) -> None:
         try:
             self._client.close()
-        except Exception:
+        except (httpx.HTTPError, OSError, RuntimeError):
             pass

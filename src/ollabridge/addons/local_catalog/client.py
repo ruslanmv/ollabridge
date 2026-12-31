@@ -21,7 +21,8 @@ from __future__ import annotations
 import json
 import logging
 import time
-from typing import Any, AsyncIterator, Optional
+from collections.abc import AsyncIterator
+from typing import Any
 
 import httpx
 
@@ -57,7 +58,7 @@ class LocalRuntimeClient:
 
     # ── HTTP helper ─────────────────────────────────────────
 
-    def _http(self, *, timeout: Optional[float] = None) -> httpx.AsyncClient:
+    def _http(self, *, timeout: float | None = None) -> httpx.AsyncClient:
         return httpx.AsyncClient(
             base_url=self.base_url,
             timeout=timeout if timeout is not None else self.timeout,
@@ -116,7 +117,7 @@ class LocalRuntimeClient:
 
     # ── Health probe (1-token chat) ─────────────────────────
 
-    async def probe_chat(self, model: str) -> tuple[bool, Optional[str], Optional[float]]:
+    async def probe_chat(self, model: str) -> tuple[bool, str | None, float | None]:
         """
         Tiny ``/api/chat`` call with a single-token cap.
 
@@ -156,16 +157,18 @@ class LocalRuntimeClient:
         url = "/api/pull"
         body = {"name": model, "stream": True}
         try:
-            async with self._http(timeout=self.pull_timeout) as client:
-                async with client.stream("POST", url, json=body) as resp:
-                    resp.raise_for_status()
-                    async for line in resp.aiter_lines():
-                        if not line:
-                            continue
-                        try:
-                            yield json.loads(line)
-                        except json.JSONDecodeError:
-                            continue
+            async with (
+                self._http(timeout=self.pull_timeout) as client,
+                client.stream("POST", url, json=body) as resp,
+            ):
+                resp.raise_for_status()
+                async for line in resp.aiter_lines():
+                    if not line:
+                        continue
+                    try:
+                        yield json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
         except httpx.HTTPError as exc:
             yield {"status": "error", "error": str(exc)}
 
@@ -173,12 +176,17 @@ class LocalRuntimeClient:
 
     async def create_variant(
         self, name: str, source: str, parameters: dict[str, Any]
-    ) -> tuple[bool, Optional[str]]:
+    ) -> tuple[bool, str | None]:
         """``ollama create <name>`` from an installed model with parameters set,
         e.g. the same weights with an 8K context window. No download: the new
         name shares the source's files. Returns ``(ok, error)``.
         """
-        body = {"model": name, "from": source, "parameters": parameters, "stream": False}
+        body = {
+            "model": name,
+            "from": source,
+            "parameters": parameters,
+            "stream": False,
+        }
         try:
             async with self._http(timeout=120.0) as client:
                 resp = await client.post("/api/create", json=body)
@@ -198,7 +206,9 @@ class LocalRuntimeClient:
         """Run ``ollama rm <model>`` via the HTTP API. Returns success bool."""
         try:
             async with self._http(timeout=30.0) as client:
-                resp = await client.request("DELETE", "/api/delete", json={"name": model})
+                resp = await client.request(
+                    "DELETE", "/api/delete", json={"name": model}
+                )
                 return resp.status_code < 400
         except httpx.HTTPError as exc:
             logger.warning("local runtime /api/delete(%s) failed: %s", model, exc)

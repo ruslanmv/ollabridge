@@ -21,10 +21,10 @@ from ollabridge.cloud.device_config import load_cloud_device_credentials
 from ollabridge.cloud.sync_config import load_sync_config
 from ollabridge.core.settings import settings
 from ollabridge.doctor.checks import (
+    LOGIN_HINT,
     _cloud_api_key,
     _local_api_key,
     _local_models,
-    LOGIN_HINT,
 )
 from ollabridge.doctor.models import CheckResult, SectionReport
 
@@ -49,7 +49,15 @@ def _chat(
             headers=headers,
             timeout=timeout,
         )
-    except Exception as exc:
+    except (
+        httpx.HTTPError,
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        RuntimeError,
+    ) as exc:
         return (
             False,
             int((time.time() - t0) * 1000),

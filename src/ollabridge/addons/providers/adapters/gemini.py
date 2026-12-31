@@ -38,12 +38,14 @@ class GeminiAdapter(BaseProviderAdapter):
             role = msg.get("role", "user")
             # Gemini uses "user" and "model" roles
             gemini_role = "model" if role == "assistant" else "user"
-            contents.append({
-                "role": gemini_role,
-                # Plain text stays one text part, exactly as before; a message with images
-                # adds each one as inline data, which is how Gemini receives pictures.
-                "parts": message_content.gemini_parts(msg.get("content", "")),
-            })
+            contents.append(
+                {
+                    "role": gemini_role,
+                    # Plain text stays one text part, exactly as before; a message with images
+                    # adds each one as inline data, which is how Gemini receives pictures.
+                    "parts": message_content.gemini_parts(msg.get("content", "")),
+                }
+            )
         return contents
 
     @staticmethod
@@ -63,11 +65,13 @@ class GeminiAdapter(BaseProviderAdapter):
         return {
             "id": "chatcmpl-gemini",
             "object": "chat.completion",
-            "choices": [{
-                "index": 0,
-                "message": {"role": "assistant", "content": content},
-                "finish_reason": "stop",
-            }],
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": content},
+                    "finish_reason": "stop",
+                }
+            ],
             "usage": {
                 "prompt_tokens": usage_meta.get("promptTokenCount", 0),
                 "completion_tokens": usage_meta.get("candidatesTokenCount", 0),
@@ -102,7 +106,15 @@ class GeminiAdapter(BaseProviderAdapter):
             async with httpx.AsyncClient(timeout=10.0) as client:
                 resp = await client.get(self._models_url())
                 return resp.status_code == 200
-        except Exception:
+        except (
+            httpx.HTTPError,
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            RuntimeError,
+        ):
             return False
 
     async def list_models(self) -> list[dict]:
@@ -115,6 +127,14 @@ class GeminiAdapter(BaseProviderAdapter):
                     {"id": m.get("name", "").replace("models/", ""), "object": "model"}
                     for m in data.get("models", [])
                 ]
-        except Exception as exc:
+        except (
+            httpx.HTTPError,
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            RuntimeError,
+        ) as exc:
             logger.warning("Gemini list_models failed: %s", exc)
             return []

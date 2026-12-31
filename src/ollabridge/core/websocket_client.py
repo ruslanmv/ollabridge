@@ -38,7 +38,9 @@ def connection_options(
     }
     if headers:
         header_option = (
-            "additional_headers" if "additional_headers" in parameters else "extra_headers"
+            "additional_headers"
+            if "additional_headers" in parameters
+            else "extra_headers"
         )
         compatible[header_option] = dict(headers)
     return compatible

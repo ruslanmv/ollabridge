@@ -24,11 +24,13 @@ async def detect_runtimes() -> list[dict]:
     runtimes: list[dict] = []
 
     comfy = gen_config.comfyui_url()
-    runtimes.append({
-        "kind": "comfyui",
-        "endpoint": comfy,
-        "status": "up" if await _probe(f"{comfy}/system_stats") else "down",
-    })
+    runtimes.append(
+        {
+            "kind": "comfyui",
+            "endpoint": comfy,
+            "status": "up" if await _probe(f"{comfy}/system_stats") else "down",
+        }
+    )
 
     hp = gen_config.homepilot_url()
     if await _probe(f"{hp}/health") or await _probe(f"{hp}/api/health"):
@@ -47,5 +49,13 @@ async def _probe(url: str, timeout: float = 2.0) -> bool:
         async with httpx.AsyncClient(timeout=timeout) as client:
             r = await client.get(url)
             return r.status_code < 500
-    except Exception:
+    except (
+        httpx.HTTPError,
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        RuntimeError,
+    ):
         return False

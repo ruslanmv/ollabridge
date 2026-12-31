@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Any, Optional
+from typing import Any
 
 import httpx
 
@@ -52,7 +52,7 @@ class HuggingFaceCatalogClient:
     def __init__(
         self,
         api_base: str = DEFAULT_API_BASE,
-        token: Optional[str] = None,
+        token: str | None = None,
         timeout: float = 30.0,
         user_agent: str = "ollabridge/hf-catalog (+https://github.com/ruslanmv/ollabridge)",
     ) -> None:
@@ -95,9 +95,9 @@ class HuggingFaceCatalogClient:
     async def probe_chat(
         self,
         router_model_id: str,
-        api_key: Optional[str] = None,
+        api_key: str | None = None,
         router_base: str = "https://router.huggingface.co",
-    ) -> tuple[bool, Optional[str], Optional[float]]:
+    ) -> tuple[bool, str | None, float | None]:
         """Tiny round-trip probe used by per-model health checks.
 
         Returns ``(ok, error, latency_ms)``."""
@@ -166,11 +166,15 @@ class HuggingFaceCatalogClient:
         except httpx.HTTPStatusError as exc:
             logger.warning(
                 "HF catalog: /api/models returned %s for pipeline=%s: %s",
-                exc.response.status_code, pipeline, exc.response.text[:200],
+                exc.response.status_code,
+                pipeline,
+                exc.response.text[:200],
             )
             return []
         except (httpx.HTTPError, httpx.TimeoutException) as exc:
-            logger.warning("HF catalog: transport error for pipeline=%s: %s", pipeline, exc)
+            logger.warning(
+                "HF catalog: transport error for pipeline=%s: %s", pipeline, exc
+            )
             return []
 
         try:
@@ -182,7 +186,8 @@ class HuggingFaceCatalogClient:
         if not isinstance(data, list):
             logger.warning(
                 "HF catalog: expected list, got %s for pipeline=%s",
-                type(data).__name__, pipeline,
+                type(data).__name__,
+                pipeline,
             )
             return []
         return data
