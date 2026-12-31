@@ -559,12 +559,15 @@ class CloudBridgeManager:
             await ws.send(json.dumps(frame))
 
         try:
-            async with httpx.AsyncClient(timeout=180.0) as client, client.stream(
-                "POST",
-                f"{gateway_url}/v1/chat/completions",
-                json=payload,
-                headers=headers,
-            ) as resp:
+            async with (
+                httpx.AsyncClient(timeout=180.0) as client,
+                client.stream(
+                    "POST",
+                    f"{gateway_url}/v1/chat/completions",
+                    json=payload,
+                    headers=headers,
+                ) as resp,
+            ):
                 if resp.status_code != 200:
                     body = (await resp.aread()).decode("utf-8", "replace")
                     await send(
