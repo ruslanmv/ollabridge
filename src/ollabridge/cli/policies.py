@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
+from typing import Annotated
 
 import typer
 from rich.console import Console
@@ -134,8 +136,28 @@ def route_explain(
         ..., help="Model id or alias (e.g. coding, local-private)"
     ),
     as_json: bool = typer.Option(False, "--json"),
+    binding: Annotated[
+        Path | None, typer.Option("--binding", help="Offline approved route snapshot")
+    ] = None,
 ):
     """Explain how a request for this model/alias would be routed right now."""
+    if binding is not None:
+        from ollabridge.policies.bound import Binding, BoundChat
+
+        try:
+            snapshot = Binding.model_validate_json(binding.read_bytes())
+        except (OSError, ValueError):
+            raise typer.BadParameter("Invalid routing snapshot") from None
+        if snapshot.profile != model_or_alias:
+            raise typer.BadParameter("Profile mismatch")
+        prediction = BoundChat(snapshot).explain()
+        if as_json:
+            print(json.dumps(prediction, indent=2))
+        else:
+            typer.echo(
+                "Eligible providers = " + (", ".join(prediction["eligible"]) or "none")
+            )
+        return
     exp = explain_route(model_or_alias)
     if as_json:
         print(exp.model_dump_json(indent=2))
