@@ -1954,6 +1954,7 @@ def create_app() -> FastAPI:
             return result
 
         except (
+            HTTPException,
             httpx.HTTPError,
             OSError,
             ValueError,

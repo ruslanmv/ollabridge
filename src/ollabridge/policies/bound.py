@@ -205,7 +205,12 @@ class BoundChat:
             emitted = False
             try:
                 async with httpx.AsyncClient(
-                    transport=self.transport, trust_env=False, follow_redirects=False
+                    transport=self.transport,
+                    trust_env=False,
+                    follow_redirects=False,
+                    # Keep HTTPX's per-operation timeouts inside the same
+                    # deadline as wait_for, including on an approved retry.
+                    timeout=max(0.0, deadline - monotonic()),
                 ) as client:
                     request = client.build_request(
                         "POST", backend.url, headers=headers, json=body

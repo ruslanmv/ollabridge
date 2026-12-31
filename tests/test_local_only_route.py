@@ -1,5 +1,6 @@
 import asyncio
 import json
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -45,6 +46,24 @@ def binding(**extra):
         ],
     }
     return Binding.model_validate({**data, **extra})
+
+
+@pytest.mark.parametrize("profile,limit", [("local-private", 10), ("fast", 2)])
+def test_http_timeout_uses_the_approved_deadline(profile, limit):
+    observed = []
+
+    def endpoint(request):
+        observed.append(request.extensions["timeout"])
+        return httpx.Response(200, json=REPLY)
+
+    chat = BoundChat(
+        binding(profile=profile, timeout_ms=10_000),
+        transport=httpx.MockTransport(endpoint),
+    )
+    with patch("ollabridge.policies.bound.monotonic", return_value=123.0):
+        assert asyncio.run(chat.chat(MESSAGES)) == REPLY
+    (timeouts,) = observed
+    assert timeouts == dict.fromkeys(("connect", "read", "write", "pool"), limit)
 
 
 def test_cli_and_attempt_use_same_snapshot(tmp_path):

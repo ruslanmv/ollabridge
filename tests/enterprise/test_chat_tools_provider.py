@@ -11,6 +11,7 @@ with a 400 ``tools_unsupported`` the client can act on. Text-only traffic is unc
 from __future__ import annotations
 
 import asyncio
+from contextlib import contextmanager
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -132,15 +133,37 @@ def _open_webui_rate_limit():
     return ProviderBadRequest('bad request (HTTP 400): {"detail":"Rate limit exceeded. Please try again later."}')
 
 
+@contextmanager
+def failed_chat_accounting(code):
+    with (
+        patch("ollabridge.api.main._log_request_async") as request_log,
+        patch("ollabridge.api.main._record_flow_event") as flow,
+        patch("ollabridge.tracing.get_trace_store") as trace_store,
+        patch("ollabridge.usage.capture.build_event_from_trace", return_value=None) as usage,
+    ):
+        yield
+    request_log.assert_awaited_once()
+    assert request_log.await_args.kwargs["ok"] is False
+    flow.assert_called_once()
+    assert flow.call_args.kwargs["ok"] is False
+    trace_store.return_value.record.assert_called_once()
+    trace = trace_store.return_value.record.call_args.args[0]
+    assert trace.ok is False and trace.error_category == code
+    usage.assert_called_once()
+    fields = usage.call_args.args[1]
+    assert fields["ok"] is False and fields["error_category"] == code
+
+
 @pytest.mark.parametrize("with_tools", [True, False])
 def test_a_rate_limited_provider_model_answers_429_not_a_local_500(app_client, with_tools):
     app, client = app_client
     app.state.provider_router = FailingRouter(_open_webui_rate_limit)
     body = dict(BODY) if with_tools else {k: v for k, v in BODY.items() if k not in ("tools", "tool_choice")}
     local = AsyncMock()
-    with patch("ollabridge.providers.ollama_client.chat_message", new=local):
+    with failed_chat_accounting("rate_limited"), patch("ollabridge.providers.ollama_client.chat_message", new=local):
         r = client.post("/v1/chat/completions", headers=AUTH, json=body)
     assert r.status_code == 429, r.text
+    assert int(r.headers["Retry-After"]) > 0
     err = r.json()["detail"]["error"]
     assert err["code"] == "rate_limited" and err["type"] == "rate_limit_error"
     assert "rate limiting" in err["message"] and "Rate limit exceeded" in err["message"]
@@ -210,7 +233,7 @@ def test_local_ollama_refusals_keep_their_meaning(app_client, status, body, code
     without tools), a missing model 404 — never a bare 500 wrapping Ollama's error."""
     app, client = app_client
     local = AsyncMock(side_effect=_ollama_http_error(status, body))
-    with patch("ollabridge.providers.ollama_client.chat_message", new=local):
+    with failed_chat_accounting(code), patch("ollabridge.providers.ollama_client.chat_message", new=local):
         r = client.post("/v1/chat/completions", headers=AUTH, json={**BODY, "model": "llama3:8b"})
     assert r.status_code == status, r.text
     err = r.json()["detail"]["error"]
