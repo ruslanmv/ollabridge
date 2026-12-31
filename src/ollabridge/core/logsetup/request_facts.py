@@ -17,7 +17,9 @@ from __future__ import annotations
 from contextvars import ContextVar, Token
 from typing import Any
 
-_FACTS: ContextVar[dict[str, Any] | None] = ContextVar("ollabridge_request_facts", default=None)
+_FACTS: ContextVar[dict[str, Any] | None] = ContextVar(
+    "ollabridge_request_facts", default=None
+)
 
 
 def begin() -> tuple[dict[str, Any], Token[dict[str, Any] | None]]:

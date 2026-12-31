@@ -8,9 +8,10 @@ here is logged at DEBUG and never affects the response.
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Mapping, Optional
+from typing import Any
 
 from ollabridge.core.settings import settings
 
@@ -41,22 +42,31 @@ def get_catalog() -> PriceCatalog:
     try:
         return _load_catalog(path)
     except Exception as exc:  # noqa: BLE001 — a bad catalog must not stop metering
-        log.warning("usage: price catalog %s unusable (%s); costs stay unpriced", path, exc)
+        log.warning(
+            "usage: price catalog %s unusable (%s); costs stay unpriced", path, exc
+        )
         return PriceCatalog()
 
 
 def price(event: UsageEvent) -> None:
     """Fill ``estimated_micro`` from the catalog when nobody supplied one."""
-    if event.cost.estimated_micro is not None or event.billing_mode not in ("api", "subscription"):
+    if event.cost.estimated_micro is not None or event.billing_mode not in (
+        "api",
+        "subscription",
+    ):
         return
     catalog, day = get_catalog(), event.occurred_at.date()
-    micro, version = catalog.cost_micro(event.effective_billing_provider, event.model, event.usage, day)
+    micro, version = catalog.cost_micro(
+        event.effective_billing_provider, event.model, event.usage, day
+    )
     if micro is None and event.effective_billing_provider != event.provider:
-        micro, version = catalog.cost_micro(event.provider, event.model, event.usage, day)
+        micro, version = catalog.cost_micro(
+            event.provider, event.model, event.usage, day
+        )
     event.cost.estimated_micro, event.cost.pricing_version = micro, version
 
 
-def _safe_id(value: Optional[str]) -> Optional[str]:
+def _safe_id(value: str | None) -> str | None:
     if not value:
         return None
     cleaned = "".join(ch for ch in value if ch.isalnum() or ch in "._:-")[:128]
@@ -64,7 +74,7 @@ def _safe_id(value: Optional[str]) -> Optional[str]:
 
 
 @lru_cache(maxsize=1)
-def _device_id() -> Optional[str]:
+def _device_id() -> str | None:
     try:
         from ollabridge.cloud.device_config import load_cloud_device_credentials
 
@@ -74,7 +84,9 @@ def _device_id() -> Optional[str]:
         return None
 
 
-def _classify(request: Any, provider: Optional[str], model: Optional[str], reported: Optional[int]):
+def _classify(
+    request: Any, provider: str | None, model: str | None, reported: int | None
+):
     """→ (provider, billing_provider, execution, billing_mode)."""
     if provider in _LOCAL_PROVIDERS:
         return "ollama", None, "local_device", "local"
@@ -112,7 +124,9 @@ def store_event(event: UsageEvent) -> None:
         log.debug("usage capture failed", exc_info=True)
 
 
-def build_event_from_trace(request: Any, fields: Mapping[str, Any]) -> UsageEvent | None:
+def build_event_from_trace(
+    request: Any, fields: Mapping[str, Any]
+) -> UsageEvent | None:
     """The usage event for this request, without writing it. Never raises.
 
     Must run in the request's own context: it consumes the per-request usage
@@ -132,10 +146,17 @@ def build_event_from_trace(request: Any, fields: Mapping[str, Any]) -> UsageEven
             usage = normalize_usage(raw)
             # Ollama's counts come from the runtime; everything else that
             # reaches this branch is the provider's own usage block.
-            measurement = "locally_observed" if "eval_count" in raw else "provider_reported"
-        elif fields.get("tokens_in") is not None or fields.get("tokens_out") is not None:
+            measurement = (
+                "locally_observed" if "eval_count" in raw else "provider_reported"
+            )
+        elif (
+            fields.get("tokens_in") is not None or fields.get("tokens_out") is not None
+        ):
             # Text-length approximation from the gateway (see _estimate_tokens).
-            usage = Usage(input_tokens=fields.get("tokens_in"), output_tokens=fields.get("tokens_out"))
+            usage = Usage(
+                input_tokens=fields.get("tokens_in"),
+                output_tokens=fields.get("tokens_out"),
+            )
             measurement = "estimated"
         else:
             usage, measurement = Usage(), "unavailable"
@@ -143,7 +164,9 @@ def build_event_from_trace(request: Any, fields: Mapping[str, Any]) -> UsageEven
         reported = reported_cost_micro(raw) if ok else None
         model = fields.get("resolved_model") or fields.get("requested_model")
         trace_provider = fields.get("provider")
-        if route and (trace_provider == "provider-addon" or (not ok and trace_provider is None)):
+        if route and (
+            trace_provider == "provider-addon" or (not ok and trace_provider is None)
+        ):
             # The trace only says "a provider add-on answered" (or, when it
             # failed, nothing at all); the router noted which provider it was
             # tried on, and the model id it was asked for. Without this a
@@ -176,7 +199,11 @@ def build_event_from_trace(request: Any, fields: Mapping[str, Any]) -> UsageEven
             measurement=measurement,
             status="completed" if ok else "failed",
             error_category=clean_label(fields.get("error_category")),
-            latency_ms=int(latency) if isinstance(latency, (int, float)) and latency >= 0 else None,
+            latency_ms=(
+                int(latency)
+                if isinstance(latency, (int, float)) and latency >= 0
+                else None
+            ),
         )
         event.cost.provider_reported_micro = reported
         price(event)

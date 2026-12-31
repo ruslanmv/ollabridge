@@ -25,9 +25,10 @@ import logging
 import os
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Callable, Optional
+from typing import Any
 
 log = logging.getLogger("ollabridge.reachability")
 
@@ -63,11 +64,11 @@ def _describe(error: Any) -> str:
 @dataclass
 class EndpointState:
     url: str
-    reachable: Optional[bool] = None  # None until the first probe
+    reachable: bool | None = None  # None until the first probe
     since: float = 0.0  # monotonic clock at the last transition
-    since_wall: Optional[float] = None  # epoch seconds, for reporting
+    since_wall: float | None = None  # epoch seconds, for reporting
     consecutive_failures: int = 0
-    last_error: Optional[str] = None
+    last_error: str | None = None
     last_reminder: float = 0.0
 
 
@@ -79,7 +80,7 @@ class EndpointMonitor:
         label: str,
         *,
         hint: str = "",
-        reminder_s: Optional[float] = None,
+        reminder_s: float | None = None,
         clock: Callable[[], float] = time.monotonic,
         wall: Callable[[], float] = time.time,
         logger: logging.Logger = log,
@@ -144,7 +145,9 @@ class EndpointMonitor:
                 )
                 return
 
-            self._log.debug("%s still not reachable at %s (%s)", self.label, state.url, described)
+            self._log.debug(
+                "%s still not reachable at %s (%s)", self.label, state.url, described
+            )
 
     def success(self, url: str) -> None:
         """Record a successful probe; log recovery once."""
@@ -170,7 +173,7 @@ class EndpointMonitor:
 
     # ── reading ──────────────────────────────────────────────────────────
 
-    def is_reachable(self, url: str) -> Optional[bool]:
+    def is_reachable(self, url: str) -> bool | None:
         with self._lock:
             state = self._states.get(self._key(url))
             return None if state is None else state.reachable

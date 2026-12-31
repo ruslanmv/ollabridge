@@ -20,7 +20,7 @@ import logging
 import re
 import time
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any
 
 import httpx
 
@@ -53,7 +53,7 @@ _MEMORY_MARKERS = (
 )
 
 #: Replaced by the tests with an ``httpx.MockTransport``.
-_transport: Optional[httpx.AsyncBaseTransport] = None
+_transport: httpx.AsyncBaseTransport | None = None
 
 
 class VariantError(Exception):
@@ -79,11 +79,11 @@ def _http(timeout: float = 30.0) -> httpx.AsyncClient:
 def normalize(name: str) -> str:
     """``model`` and ``model:latest`` are one model; the runtime ignores case."""
     lower = name.strip().lower()
-    return lower[: -len(":latest")] if lower.endswith(":latest") else lower
+    return lower.removesuffix(":latest")
 
 
 def display_name(name: str) -> str:
-    return name[: -len(":latest")] if name.endswith(":latest") else name
+    return name.removesuffix(":latest")
 
 
 def context_label(context: int) -> str:
@@ -134,7 +134,7 @@ def _forget_result(name: str) -> None:
 # ── Reading the runtime ──────────────────────────────────────────────────
 
 
-def _parameter(parameters: Any, key: str) -> Optional[int]:
+def _parameter(parameters: Any, key: str) -> int | None:
     """One integer from ``/api/show``'s ``parameters`` text (``num_ctx   8192``)."""
     if not isinstance(parameters, str):
         return None
@@ -148,7 +148,7 @@ def _parameter(parameters: Any, key: str) -> Optional[int]:
     return None
 
 
-def _max_context(model_info: Any) -> Optional[int]:
+def _max_context(model_info: Any) -> int | None:
     if not isinstance(model_info, dict):
         return None
     for key, value in model_info.items():
@@ -172,9 +172,14 @@ async def _tags(client: httpx.AsyncClient) -> list[dict[str, Any]]:
         models = response.json().get("models")
     except (httpx.HTTPError, ValueError) as exc:
         raise VariantError(
-            502, f"Ollama could not be reached at {rts.ollama_base_url()} ({type(exc).__name__})."
+            502,
+            f"Ollama could not be reached at {rts.ollama_base_url()} ({type(exc).__name__}).",
         ) from None
-    return [m for m in models if isinstance(m, dict) and m.get("name")] if isinstance(models, list) else []
+    return (
+        [m for m in models if isinstance(m, dict) and m.get("name")]
+        if isinstance(models, list)
+        else []
+    )
 
 
 async def _show(client: httpx.AsyncClient, name: str) -> dict[str, Any]:
@@ -187,12 +192,21 @@ async def _show(client: httpx.AsyncClient, name: str) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def _row(tag: dict[str, Any], show: dict[str, Any], installed: set[str], results: dict[str, Any]) -> dict[str, Any]:
+def _row(
+    tag: dict[str, Any],
+    show: dict[str, Any],
+    installed: set[str],
+    results: dict[str, Any],
+) -> dict[str, Any]:
     name = str(tag["name"])
     details = show.get("details") if isinstance(show.get("details"), dict) else {}
     parent = str(details.get("parent_model") or "").strip()
     capabilities = [str(c) for c in show.get("capabilities") or []]
-    is_copy = bool(parent) and normalize(parent) in installed and normalize(parent) != normalize(name)
+    is_copy = (
+        bool(parent)
+        and normalize(parent) in installed
+        and normalize(parent) != normalize(name)
+    )
     return {
         "name": display_name(name),
         "built_from": display_name(parent) if parent else None,
@@ -221,20 +235,27 @@ async def list_models() -> list[dict[str, Any]]:
 
     def order(row: dict[str, Any]) -> tuple[str, int, int, str]:
         root = row["built_from"] if row["is_copy"] else row["name"]
-        return (str(root).lower(), 1 if row["is_copy"] else 0, row["context"] or 0, row["name"].lower())
+        return (
+            str(root).lower(),
+            1 if row["is_copy"] else 0,
+            row["context"] or 0,
+            row["name"].lower(),
+        )
 
     return sorted(rows, key=order)
 
 
-async def _find(name: str) -> Optional[dict[str, Any]]:
+async def _find(name: str) -> dict[str, Any] | None:
     wanted = normalize(name)
-    return next((row for row in await list_models() if normalize(row["name"]) == wanted), None)
+    return next(
+        (row for row in await list_models() if normalize(row["name"]) == wanted), None
+    )
 
 
 # ── Create / remove ──────────────────────────────────────────────────────
 
 
-async def create(source: str, context: int, name: Optional[str] = None) -> dict[str, Any]:
+async def create(source: str, context: int, name: str | None = None) -> dict[str, Any]:
     """Make a copy of the installed ``source`` with its context window set."""
     rows = await list_models()
     by_name = {normalize(row["name"]): row for row in rows}
@@ -242,31 +263,49 @@ async def create(source: str, context: int, name: Optional[str] = None) -> dict[
     if origin is None:
         raise VariantError(404, f"{source} is not installed.")
     if context < MIN_CONTEXT:
-        raise VariantError(400, f"The context window must be at least {MIN_CONTEXT} tokens.")
+        raise VariantError(
+            400, f"The context window must be at least {MIN_CONTEXT} tokens."
+        )
     if origin["max_context"] and context > origin["max_context"]:
         raise VariantError(
-            400, f"{origin['name']} supports at most {origin['max_context']:,} tokens of context."
+            400,
+            f"{origin['name']} supports at most {origin['max_context']:,} tokens of context.",
         )
     new_name = (name or "").strip() or suggest_name(origin["name"], context)
     if not valid_name(new_name):
-        raise VariantError(400, "Use letters, digits, dots, dashes and underscores in the name.")
+        raise VariantError(
+            400, "Use letters, digits, dots, dashes and underscores in the name."
+        )
     if normalize(new_name) in by_name:
-        raise VariantError(409, f"A model called {display_name(new_name)} already exists.")
+        raise VariantError(
+            409, f"A model called {display_name(new_name)} already exists."
+        )
 
     # Build on the original, not on a copy, so the "built from" of every copy is the same model.
     base = origin["built_from"] if origin["is_copy"] else origin["name"]
-    body = {"model": new_name, "from": base, "parameters": {"num_ctx": context}, "stream": False}
+    body = {
+        "model": new_name,
+        "from": base,
+        "parameters": {"num_ctx": context},
+        "stream": False,
+    }
     try:
         async with _http(timeout=120.0) as client:
             response = await client.post("/api/create", json=body)
     except httpx.HTTPError as exc:
-        raise VariantError(502, f"Ollama could not be reached ({type(exc).__name__}).") from None
+        raise VariantError(
+            502, f"Ollama could not be reached ({type(exc).__name__})."
+        ) from None
     if response.status_code >= 400:
-        raise VariantError(502, f"Ollama could not create {new_name}: {_error_text(response)}")
+        raise VariantError(
+            502, f"Ollama could not create {new_name}: {_error_text(response)}"
+        )
     _forget_result(new_name)
     row = await _find(new_name)
     if row is None:
-        raise VariantError(502, f"Ollama reported success but {new_name} is not listed.")
+        raise VariantError(
+            502, f"Ollama reported success but {new_name} is not listed."
+        )
     return row
 
 
@@ -276,14 +315,22 @@ async def remove(name: str) -> None:
     if row is None:
         raise VariantError(404, f"{name} is not installed.")
     if not row["is_copy"]:
-        raise VariantError(400, f"{row['name']} is not a copy, so removing it would delete its files.")
+        raise VariantError(
+            400, f"{row['name']} is not a copy, so removing it would delete its files."
+        )
     try:
         async with _http() as client:
-            response = await client.request("DELETE", "/api/delete", json={"model": row["name"]})
+            response = await client.request(
+                "DELETE", "/api/delete", json={"model": row["name"]}
+            )
     except httpx.HTTPError as exc:
-        raise VariantError(502, f"Ollama could not be reached ({type(exc).__name__}).") from None
+        raise VariantError(
+            502, f"Ollama could not be reached ({type(exc).__name__})."
+        ) from None
     if response.status_code >= 400:
-        raise VariantError(502, f"Ollama could not remove {row['name']}: {_error_text(response)}")
+        raise VariantError(
+            502, f"Ollama could not remove {row['name']}: {_error_text(response)}"
+        )
     _forget_result(row["name"])
 
 
@@ -305,11 +352,13 @@ def explain_failure(error: str) -> str:
         return "Not enough free memory to load it."
     if "not found" in lower:
         return "The model is not installed."
-    first_line = error.strip().splitlines()[0] if error.strip() else "The model did not answer."
+    first_line = (
+        error.strip().splitlines()[0] if error.strip() else "The model did not answer."
+    )
     return first_line[:200]
 
 
-def smaller_context(context: Optional[int]) -> Optional[int]:
+def smaller_context(context: int | None) -> int | None:
     """The next preset below ``context``: what to try after a model did not fit."""
     if not context:
         return None
@@ -323,7 +372,9 @@ def _probe(name: str, kind: str) -> tuple[str, dict[str, Any]]:
         return "/v1/systemone", {
             "model": name,
             "state": {"text": "ping"},
-            "questions": {"ok": {"type": "noul", "instructions": "Is `text` a single word?"}},
+            "questions": {
+                "ok": {"type": "noul", "instructions": "Is `text` a single word?"}
+            },
         }
     if kind == "embedding":
         return "/api/embed", {"model": name, "input": "ping"}
@@ -343,7 +394,14 @@ async def _loaded(client: httpx.AsyncClient, name: str) -> dict[str, Any]:
     except (httpx.HTTPError, ValueError, AttributeError):
         return {}
     wanted = normalize(name)
-    return next((m for m in models if isinstance(m, dict) and normalize(str(m.get("name", ""))) == wanted), {})
+    return next(
+        (
+            m
+            for m in models
+            if isinstance(m, dict) and normalize(str(m.get("name", ""))) == wanted
+        ),
+        {},
+    )
 
 
 async def load_test(name: str) -> dict[str, Any]:
@@ -353,7 +411,7 @@ async def load_test(name: str) -> dict[str, Any]:
         raise VariantError(404, f"{name} is not installed.")
     path, body = _probe(row["name"], row["kind"])
     started = time.monotonic()
-    error: Optional[str] = None
+    error: str | None = None
     memory: dict[str, Any] = {}
     async with _http(timeout=LOAD_TIMEOUT_S) as client:
         try:
@@ -363,7 +421,9 @@ async def load_test(name: str) -> dict[str, Any]:
         except httpx.TimeoutException:
             error = f"The model did not answer within {LOAD_TIMEOUT_S:.0f} seconds."
         except httpx.HTTPError as exc:
-            raise VariantError(502, f"Ollama could not be reached ({type(exc).__name__}).") from None
+            raise VariantError(
+                502, f"Ollama could not be reached ({type(exc).__name__})."
+            ) from None
         seconds = round(time.monotonic() - started, 1)
         if error is None:
             memory = await _loaded(client, row["name"])
@@ -373,10 +433,18 @@ async def load_test(name: str) -> dict[str, Any]:
         "tested_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "seconds": seconds,
         "context": row["context"],
-        "total_bytes": memory.get("size") if isinstance(memory.get("size"), int) else None,
-        "gpu_bytes": memory.get("size_vram") if isinstance(memory.get("size_vram"), int) else None,
+        "total_bytes": (
+            memory.get("size") if isinstance(memory.get("size"), int) else None
+        ),
+        "gpu_bytes": (
+            memory.get("size_vram")
+            if isinstance(memory.get("size_vram"), int)
+            else None
+        ),
         "reason": explain_failure(error) if error else None,
-        "try_context": smaller_context(row["context"] or row["max_context"]) if error else None,
+        "try_context": (
+            smaller_context(row["context"] or row["max_context"]) if error else None
+        ),
     }
     if error:
         log.info("load test: %s did not load (%s)", row["name"], result["reason"])

@@ -11,9 +11,8 @@ Metadata only — no secret ever touches these endpoints.
 
 from __future__ import annotations
 
-from typing import Any, Optional
-
 import logging
+from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends, Request
@@ -21,22 +20,22 @@ from pydantic import BaseModel
 
 log = logging.getLogger("ollabridge.model_access")
 
+from ollabridge import model_access as ma
 from ollabridge.core import runtime_settings as rts
 from ollabridge.core.security import require_api_key
 from ollabridge.core.settings import settings
-from ollabridge import model_access as ma
 
 router = APIRouter(prefix="/admin/model-access", tags=["model-access"])
 
 
 class AccessPatch(BaseModel):
-    enabled: Optional[bool] = None
-    visible_local: Optional[bool] = None
-    visible_lan: Optional[bool] = None
-    visible_cloud: Optional[bool] = None
-    allowed_apps: Optional[list[str]] = None
-    allowed_workspace: Optional[bool] = None
-    allow_routing: Optional[bool] = None
+    enabled: bool | None = None
+    visible_local: bool | None = None
+    visible_lan: bool | None = None
+    visible_cloud: bool | None = None
+    allowed_apps: list[str] | None = None
+    allowed_workspace: bool | None = None
+    allow_routing: bool | None = None
 
 
 def _local_ollama_models() -> list[str]:
@@ -48,7 +47,15 @@ def _local_ollama_models() -> list[str]:
             return [
                 m.get("name", "") for m in r.json().get("models", []) if m.get("name")
             ]
-    except Exception:
+    except (
+        httpx.HTTPError,
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        RuntimeError,
+    ):
         pass
     return []
 
@@ -60,7 +67,9 @@ def _homepilot_models() -> list[str]:
     so personas were never offered to the cloud manifest at all)."""
     if not rts.get("homepilot_enabled", getattr(settings, "HOMEPILOT_ENABLED", False)):
         return []
-    base = (rts.get("homepilot_base_url", settings.HOMEPILOT_BASE_URL) or "").rstrip("/")
+    base = (rts.get("homepilot_base_url", settings.HOMEPILOT_BASE_URL) or "").rstrip(
+        "/"
+    )
     if not base:
         return []
     api_key = rts.get("homepilot_api_key", settings.HOMEPILOT_API_KEY) or ""
@@ -77,7 +86,15 @@ def _homepilot_models() -> list[str]:
                 for m in data.get("data", [])
                 if isinstance(m, dict) and m.get("id")
             ]
-    except Exception:
+    except (
+        httpx.HTTPError,
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        RuntimeError,
+    ):
         pass
     return []
 
@@ -189,7 +206,9 @@ async def set_access(
             try:
                 await bridge.refresh_models_now()
             except Exception as exc:  # noqa: BLE001
-                log.warning("cloud manifest refresh after access change failed: %s", exc)
+                log.warning(
+                    "cloud manifest refresh after access change failed: %s", exc
+                )
 
     return rec.model_dump()
 

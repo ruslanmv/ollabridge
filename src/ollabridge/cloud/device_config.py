@@ -1,14 +1,11 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
-
-import os
 
 from ollabridge.core.settings import settings
-
 
 # Backwards-compatible constant; prefer _default_path(), which honors the
 # OLLABRIDGE_HOME override at call time.
@@ -29,7 +26,9 @@ class CloudDeviceCredentials:
     device_token: str
 
 
-def load_cloud_device_credentials(path: Path | None = None) -> Optional[CloudDeviceCredentials]:
+def load_cloud_device_credentials(
+    path: Path | None = None,
+) -> CloudDeviceCredentials | None:
     p = path or _default_path()
     if not p.exists():
         return None
@@ -40,12 +39,16 @@ def load_cloud_device_credentials(path: Path | None = None) -> Optional[CloudDev
         device_token = (data.get("device_token") or "").strip()
         if not (cloud_url and device_id and device_token):
             return None
-        return CloudDeviceCredentials(cloud_url=cloud_url, device_id=device_id, device_token=device_token)
-    except Exception:
+        return CloudDeviceCredentials(
+            cloud_url=cloud_url, device_id=device_id, device_token=device_token
+        )
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return None
 
 
-def save_cloud_device_credentials(creds: CloudDeviceCredentials, path: Path | None = None) -> Path:
+def save_cloud_device_credentials(
+    creds: CloudDeviceCredentials, path: Path | None = None
+) -> Path:
     p = path or _default_path()
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(
@@ -64,6 +67,6 @@ def save_cloud_device_credentials(creds: CloudDeviceCredentials, path: Path | No
     # Best-effort: tighten permissions on unix
     try:
         p.chmod(0o600)
-    except Exception:
+    except OSError:
         pass
     return p

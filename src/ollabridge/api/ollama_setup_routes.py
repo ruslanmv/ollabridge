@@ -35,7 +35,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -57,20 +57,38 @@ DOWNLOAD_PAGE = {
 }
 LINUX_INSTALL_SCRIPT = "curl -fsSL https://ollama.com/install.sh | sh"
 WINGET_INSTALL = [
-    "winget", "install", "--id", "Ollama.Ollama", "-e", "--silent",
-    "--accept-source-agreements", "--accept-package-agreements",
+    "winget",
+    "install",
+    "--id",
+    "Ollama.Ollama",
+    "-e",
+    "--silent",
+    "--accept-source-agreements",
+    "--accept-package-agreements",
 ]
 BREW_INSTALL = "brew install ollama && brew services start ollama"
 
 #: Small, well-known models a first-time user can pull in minutes. Sizes are
 #: the published download sizes, rounded; shown as guidance, never enforced.
 SUGGESTED_MODELS = [
-    {"id": "llama3.2:3b", "label": "Llama 3.2 3B", "size": "2.0 GB",
-     "note": "Fast on any laptop; a good first model"},
-    {"id": "qwen2.5:7b", "label": "Qwen2.5 7B", "size": "4.7 GB",
-     "note": "Strong general assistant, multilingual"},
-    {"id": "deepseek-r1:8b", "label": "DeepSeek-R1 8B", "size": "4.9 GB",
-     "note": "Step-by-step reasoning"},
+    {
+        "id": "llama3.2:3b",
+        "label": "Llama 3.2 3B",
+        "size": "2.0 GB",
+        "note": "Fast on any laptop; a good first model",
+    },
+    {
+        "id": "qwen2.5:7b",
+        "label": "Qwen2.5 7B",
+        "size": "4.7 GB",
+        "note": "Strong general assistant, multilingual",
+    },
+    {
+        "id": "deepseek-r1:8b",
+        "label": "DeepSeek-R1 8B",
+        "size": "4.9 GB",
+        "note": "Step-by-step reasoning",
+    },
 ]
 
 #: Install locations checked when ``ollama`` is not on this process's PATH —
@@ -78,7 +96,9 @@ SUGGESTED_MODELS = [
 KNOWN_BINARY_PATHS = {
     "windows": [
         Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe",
-        Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Ollama" / "ollama.exe",
+        Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
+        / "Ollama"
+        / "ollama.exe",
     ],
     "darwin": [
         Path("/opt/homebrew/bin/ollama"),
@@ -109,7 +129,9 @@ def _platform_label() -> str:
     if name == "linux":
         label = "Linux"
         try:
-            for line in Path("/etc/os-release").read_text(encoding="utf-8").splitlines():
+            for line in (
+                Path("/etc/os-release").read_text(encoding="utf-8").splitlines()
+            ):
                 if line.startswith("PRETTY_NAME="):
                     label = line.split("=", 1)[1].strip().strip('"')
                     break
@@ -138,7 +160,7 @@ def _in_docker() -> bool:
     return "docker" in cgroup or "containerd" in cgroup or "kubepods" in cgroup
 
 
-def _parse_default_gateway(proc_net_route: str) -> Optional[str]:
+def _parse_default_gateway(proc_net_route: str) -> str | None:
     """IPv4 default gateway from ``/proc/net/route`` (little-endian hex)."""
     for line in proc_net_route.splitlines()[1:]:
         parts = line.split()
@@ -151,7 +173,7 @@ def _parse_default_gateway(proc_net_route: str) -> Optional[str]:
     return None
 
 
-def _wsl_host_ip() -> Optional[str]:
+def _wsl_host_ip() -> str | None:
     """The Windows host as seen from a WSL2 VM.
 
     The default gateway is the host's vEthernet address. The resolver in
@@ -168,14 +190,18 @@ def _wsl_host_ip() -> Optional[str]:
     try:
         for line in Path("/etc/resolv.conf").read_text(encoding="utf-8").splitlines():
             parts = line.split()
-            if len(parts) >= 2 and parts[0] == "nameserver" and parts[1] not in ("127.0.0.1", "::1"):
+            if (
+                len(parts) >= 2
+                and parts[0] == "nameserver"
+                and parts[1] not in ("127.0.0.1", "::1")
+            ):
                 return parts[1]
     except OSError:
         pass
     return None
 
 
-def _which_ollama() -> Optional[str]:
+def _which_ollama() -> str | None:
     found = shutil.which("ollama")
     if found:
         return found
@@ -188,10 +214,10 @@ def _which_ollama() -> Optional[str]:
     return None
 
 
-def _binary_version(path: str) -> Optional[str]:
+def _binary_version(path: str) -> str | None:
     try:
         out = subprocess.run(
-            [path, "--version"], capture_output=True, text=True, timeout=8
+            [path, "--version"], capture_output=True, text=True, timeout=8, check=False
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -209,12 +235,19 @@ def _can_sudo_without_password() -> bool:
     if not shutil.which("sudo"):
         return False
     try:
-        return subprocess.run(["sudo", "-n", "true"], capture_output=True, timeout=5).returncode == 0
+        return (
+            subprocess.run(
+                ["sudo", "-n", "true"], capture_output=True, timeout=5, check=False
+            ).returncode
+            == 0
+        )
     except (OSError, subprocess.SubprocessError):
         return False
 
 
-def _candidate_urls(configured: str, *, in_wsl: bool, in_docker: bool) -> list[dict[str, str]]:
+def _candidate_urls(
+    configured: str, *, in_wsl: bool, in_docker: bool
+) -> list[dict[str, str]]:
     """Addresses worth trying when the configured one does not answer.
 
     ``localhost`` can resolve to ``::1`` while Ollama listens on IPv4 only;
@@ -248,18 +281,38 @@ async def _probe(url: str, timeout: float = 2.5) -> dict[str, Any]:
         async with httpx.AsyncClient(timeout=timeout) as client:
             r = await client.get(f"{base}/api/tags")
     except httpx.ConnectError:
-        return {"url": base, "reachable": False, "models": [], "message": "Connection refused"}
+        return {
+            "url": base,
+            "reachable": False,
+            "models": [],
+            "message": "Connection refused",
+        }
     except httpx.TimeoutException:
         return {"url": base, "reachable": False, "models": [], "message": "Timed out"}
     except httpx.HTTPError as exc:
         return {"url": base, "reachable": False, "models": [], "message": str(exc)}
     if r.status_code != 200:
-        return {"url": base, "reachable": False, "models": [], "message": f"HTTP {r.status_code}"}
+        return {
+            "url": base,
+            "reachable": False,
+            "models": [],
+            "message": f"HTTP {r.status_code}",
+        }
     try:
         names = [m.get("name") for m in (r.json().get("models") or []) if m.get("name")]
     except ValueError:
-        return {"url": base, "reachable": False, "models": [], "message": "Not an Ollama server"}
-    return {"url": base, "reachable": True, "models": names, "message": f"{len(names)} model(s)"}
+        return {
+            "url": base,
+            "reachable": False,
+            "models": [],
+            "message": "Not an Ollama server",
+        }
+    return {
+        "url": base,
+        "reachable": True,
+        "models": names,
+        "message": f"{len(names)} model(s)",
+    }
 
 
 def _install_plan(*, system: str, in_docker: bool) -> dict[str, Any]:
@@ -284,7 +337,9 @@ def _install_plan(*, system: str, in_docker: bool) -> dict[str, Any]:
         if shutil.which("winget"):
             plan.update(method="winget", can_run_here=True, _argv=WINGET_INSTALL)
         else:
-            plan["reason"] = "winget is not available to this process; use the installer download."
+            plan["reason"] = (
+                "winget is not available to this process; use the installer download."
+            )
         return plan
     if system == "darwin":
         plan["display_command"] = BREW_INSTALL
@@ -296,7 +351,9 @@ def _install_plan(*, system: str, in_docker: bool) -> dict[str, Any]:
     if system == "linux":
         plan["display_command"] = LINUX_INSTALL_SCRIPT
         if not shutil.which("curl"):
-            plan["reason"] = "curl is not installed; run the command in a terminal after installing it."
+            plan["reason"] = (
+                "curl is not installed; run the command in a terminal after installing it."
+            )
         elif not _can_sudo_without_password():
             plan["reason"] = (
                 "The installer needs an administrator password, which this process "
@@ -322,10 +379,10 @@ class SetupJob:
     kind: str
     display_command: str
     status: str = "running"  # running | succeeded | failed
-    exit_code: Optional[int] = None
-    error: Optional[str] = None
+    exit_code: int | None = None
+    error: str | None = None
     started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
-    finished_at: Optional[datetime] = None
+    finished_at: datetime | None = None
     lines: deque = field(default_factory=lambda: deque(maxlen=400))
 
     def snapshot(self) -> dict[str, Any]:
@@ -350,16 +407,20 @@ def _jobs(request: Request) -> dict[str, SetupJob]:
     return store
 
 
-def _run_job(job: SetupJob, *, argv: Optional[list[str]], shell: Optional[str]) -> None:
+def _run_job(job: SetupJob, *, argv: list[str] | None, shell: str | None) -> None:
     """Thread body: stream merged stdout/stderr into the job, then finish it.
 
     A plain thread rather than an asyncio subprocess so it behaves the same
     under uvicorn's loop, Windows' Proactor loop and the test client's portal.
     """
-    popen_kwargs: dict[str, Any] = dict(
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-        encoding="utf-8", errors="replace", bufsize=1,
-    )
+    popen_kwargs: dict[str, Any] = {
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.STDOUT,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "bufsize": 1,
+    }
     try:
         if shell is not None:
             proc = subprocess.Popen(shell, shell=True, **popen_kwargs)
@@ -388,31 +449,51 @@ def _run_job(job: SetupJob, *, argv: Optional[list[str]], shell: Optional[str]) 
     job.exit_code = code
     job.status = "succeeded" if code == 0 and not job.error else "failed"
     job.finished_at = datetime.now(timezone.utc)
-    log.info("ollama-setup %s job %s finished: %s (exit %s)", job.kind, job.id, job.status, code)
+    log.info(
+        "ollama-setup %s job %s finished: %s (exit %s)",
+        job.kind,
+        job.id,
+        job.status,
+        code,
+    )
 
 
-def _start_job(store: dict[str, SetupJob], *, kind: str, display: str,
-               argv: Optional[list[str]] = None, shell: Optional[str] = None) -> SetupJob:
+def _start_job(
+    store: dict[str, SetupJob],
+    *,
+    kind: str,
+    display: str,
+    argv: list[str] | None = None,
+    shell: str | None = None,
+) -> SetupJob:
     for other in store.values():
         if other.status == "running":
-            raise HTTPException(409, f"A {other.kind} job is already running ({other.id}).")
+            raise HTTPException(
+                409, f"A {other.kind} job is already running ({other.id})."
+            )
     job = SetupJob(id=uuid.uuid4().hex[:12], kind=kind, display_command=display)
     store[job.id] = job
     threading.Thread(
-        target=_run_job, args=(job,), kwargs={"argv": argv, "shell": shell},
-        name=f"ollama-setup-{job.id}", daemon=True,
+        target=_run_job,
+        args=(job,),
+        kwargs={"argv": argv, "shell": shell},
+        name=f"ollama-setup-{job.id}",
+        daemon=True,
     ).start()
     return job
 
 
 def _spawn_detached(argv: list[str]) -> None:
     """Start a long-lived process that outlives this request (and the gateway)."""
-    kwargs: dict[str, Any] = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                  stderr=subprocess.DEVNULL, close_fds=True)
+    kwargs: dict[str, Any] = {
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+        "close_fds": True,
+    }
     if os.name == "nt":
-        kwargs["creationflags"] = (
-            getattr(subprocess, "DETACHED_PROCESS", 0)
-            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        kwargs["creationflags"] = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(
+            subprocess, "CREATE_NEW_PROCESS_GROUP", 0
         )
     else:
         kwargs["start_new_session"] = True
@@ -434,13 +515,22 @@ async def setup_status(_key: str = Depends(require_api_key)) -> dict[str, Any]:
     configured = rts.ollama_base_url()
 
     binary_path = await asyncio.to_thread(_which_ollama)
-    version = await asyncio.to_thread(_binary_version, binary_path) if binary_path else None
+    version = (
+        await asyncio.to_thread(_binary_version, binary_path) if binary_path else None
+    )
 
     candidates_meta = _candidate_urls(configured, in_wsl=in_wsl, in_docker=in_docker)
-    probes = await asyncio.gather(_probe(configured), *(_probe(c["url"]) for c in candidates_meta))
+    probes = await asyncio.gather(
+        _probe(configured), *(_probe(c["url"]) for c in candidates_meta)
+    )
     service, candidate_probes = probes[0], probes[1:]
     candidates = [
-        {**meta, "reachable": p["reachable"], "models": len(p["models"]), "message": p["message"]}
+        {
+            **meta,
+            "reachable": p["reachable"],
+            "models": len(p["models"]),
+            "message": p["message"],
+        }
         for meta, p in zip(candidates_meta, candidate_probes)
     ]
     plan = await asyncio.to_thread(_install_plan, system=system, in_docker=in_docker)
@@ -459,8 +549,15 @@ async def setup_status(_key: str = Depends(require_api_key)) -> dict[str, Any]:
     default_model = rts.get("default_model", settings.DEFAULT_MODEL)
     suggested = list(SUGGESTED_MODELS)
     if default_model and default_model not in {m["id"] for m in suggested}:
-        suggested.insert(0, {"id": default_model, "label": default_model, "size": "",
-                             "note": "Your configured default model"})
+        suggested.insert(
+            0,
+            {
+                "id": default_model,
+                "label": default_model,
+                "size": "",
+                "note": "Your configured default model",
+            },
+        )
 
     return {
         "platform": system,
@@ -468,8 +565,11 @@ async def setup_status(_key: str = Depends(require_api_key)) -> dict[str, Any]:
         "in_wsl": in_wsl,
         "in_docker": in_docker,
         "binary": {"found": bool(binary_path), "path": binary_path, "version": version},
-        "service": {**service, "models": len(service["models"]),
-                    "model_names": service["models"][:50]},
+        "service": {
+            **service,
+            "models": len(service["models"]),
+            "model_names": service["models"][:50],
+        },
         "candidates": candidates,
         "install": _public_plan(plan),
         "recommended": recommended,
@@ -483,21 +583,34 @@ async def setup_status(_key: str = Depends(require_api_key)) -> dict[str, Any]:
 
 
 @router.post("/install")
-async def setup_install(request: Request, _key: str = Depends(require_api_key)) -> dict[str, Any]:
+async def setup_install(
+    request: Request, _key: str = Depends(require_api_key)
+) -> dict[str, Any]:
     """Run the official installer for this platform as a background job."""
     if await asyncio.to_thread(_which_ollama):
         raise HTTPException(409, "Ollama is already installed; start it instead.")
-    plan = await asyncio.to_thread(_install_plan, system=_platform(), in_docker=_in_docker())
+    plan = await asyncio.to_thread(
+        _install_plan, system=_platform(), in_docker=_in_docker()
+    )
     if not plan["can_run_here"]:
-        raise HTTPException(422, plan["reason"] or "This process cannot install Ollama here.")
-    job = _start_job(_jobs(request), kind="install", display=plan["display_command"],
-                     argv=plan["_argv"], shell=plan["_shell"])
+        raise HTTPException(
+            422, plan["reason"] or "This process cannot install Ollama here."
+        )
+    job = _start_job(
+        _jobs(request),
+        kind="install",
+        display=plan["display_command"],
+        argv=plan["_argv"],
+        shell=plan["_shell"],
+    )
     log.info("ollama-setup install job %s started: %s", job.id, plan["display_command"])
     return job.snapshot()
 
 
 @router.get("/jobs/{job_id}")
-async def setup_job(job_id: str, request: Request, _key: str = Depends(require_api_key)) -> dict[str, Any]:
+async def setup_job(
+    job_id: str, request: Request, _key: str = Depends(require_api_key)
+) -> dict[str, Any]:
     job = _jobs(request).get(job_id)
     if job is None:
         raise HTTPException(404, "Unknown job")
@@ -510,8 +623,14 @@ async def setup_start(_key: str = Depends(require_api_key)) -> dict[str, Any]:
     url = rts.ollama_base_url()
     first = await _probe(url)
     if first["reachable"]:
-        return {"ok": True, "reachable": True, "url": url, "already_running": True,
-                "models": len(first["models"]), "waited_ms": 0}
+        return {
+            "ok": True,
+            "reachable": True,
+            "url": url,
+            "already_running": True,
+            "models": len(first["models"]),
+            "waited_ms": 0,
+        }
     binary_path = await asyncio.to_thread(_which_ollama)
     if not binary_path:
         raise HTTPException(422, "Ollama is not installed on this machine.")
@@ -535,15 +654,21 @@ async def setup_start(_key: str = Depends(require_api_key)) -> dict[str, Any]:
         "already_running": False,
         "models": len(probe["models"]),
         "waited_ms": waited,
-        "message": "Ollama is up" if probe["reachable"] else
-        f"Started `ollama serve` but {url} did not answer within {int(START_WAIT_S)}s: {probe['message']}",
+        "message": (
+            "Ollama is up"
+            if probe["reachable"]
+            else f"Started `ollama serve` but {url} did not answer within {int(START_WAIT_S)}s: {probe['message']}"
+        ),
     }
 
 
 def _pull_manager(request: Request):
     pulls = getattr(request.app.state, "local_catalog_pulls", None)
     if pulls is None:
-        raise HTTPException(503, "Local catalog not initialised; pull from a terminal with `ollama pull <model>`.")
+        raise HTTPException(
+            503,
+            "Local catalog not initialised; pull from a terminal with `ollama pull <model>`.",
+        )
     return pulls
 
 
@@ -559,7 +684,9 @@ def _progress_dict(progress: Any) -> dict[str, Any]:
 
 
 @router.post("/pull")
-async def setup_pull(body: PullBody, request: Request, _key: str = Depends(require_api_key)) -> dict[str, Any]:
+async def setup_pull(
+    body: PullBody, request: Request, _key: str = Depends(require_api_key)
+) -> dict[str, Any]:
     """Pull a first model against the URL the runtime actually uses."""
     from ollabridge.addons.local_catalog.client import LocalRuntimeClient
 
@@ -568,13 +695,18 @@ async def setup_pull(body: PullBody, request: Request, _key: str = Depends(requi
         raise HTTPException(422, "model is required")
     pulls = _pull_manager(request)
     client = LocalRuntimeClient(base_url=rts.ollama_base_url())
-    progress = await pulls.start(node_id=settings.LOCAL_NODE_ID or "local",
-                                 external_model_id=model, client=client)
+    progress = await pulls.start(
+        node_id=settings.LOCAL_NODE_ID or "local",
+        external_model_id=model,
+        client=client,
+    )
     return _progress_dict(progress)
 
 
 @router.get("/pull/{model:path}")
-async def setup_pull_status(model: str, request: Request, _key: str = Depends(require_api_key)) -> dict[str, Any]:
+async def setup_pull_status(
+    model: str, request: Request, _key: str = Depends(require_api_key)
+) -> dict[str, Any]:
     pulls = _pull_manager(request)
     progress = pulls.get(settings.LOCAL_NODE_ID or "local", model)
     if progress is None:

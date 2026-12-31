@@ -19,9 +19,9 @@ byte-identical YAML, so a no-op sync produces no spurious diffs.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Iterable
 
 import yaml
 
@@ -70,14 +70,14 @@ _BUCKETS: tuple[_Bucket, ...] = (
     _Bucket(
         alias="ollabridge:fast",
         predicate=lambda e: e.task in (HFTask.CHAT_COMPLETION, HFTask.VLM)
-            and (e.latency_s is None or e.latency_s < 1.5),
+        and (e.latency_s is None or e.latency_s < 1.5),
         top_n=3,
         description="Lowest-latency live chat route",
     ),
     _Bucket(
         alias="ollabridge:reasoning",
         predicate=lambda e: e.task == HFTask.CHAT_COMPLETION
-            and any(t in {"reasoning", "thinking", "math"} for t in e.labels),
+        and any(t in {"reasoning", "thinking", "math"} for t in e.labels),
         top_n=3,
         description="Best reasoning / thinking model",
     ),
@@ -96,7 +96,7 @@ _BUCKETS: tuple[_Bucket, ...] = (
     _Bucket(
         alias="ollabridge:json",
         predicate=lambda e: e.task == HFTask.CHAT_COMPLETION
-            and e.supports_structured_output,
+        and e.supports_structured_output,
         top_n=3,
         description="Best structured-output (JSON / response_format) model",
     ),
@@ -128,14 +128,14 @@ _BUCKETS: tuple[_Bucket, ...] = (
     _Bucket(
         alias="hf:fast",
         predicate=lambda e: e.task == HFTask.CHAT_COMPLETION
-            and (e.latency_s is None or e.latency_s < 1.5),
+        and (e.latency_s is None or e.latency_s < 1.5),
         top_n=3,
         description="Lowest-latency HF route",
     ),
     _Bucket(
         alias="hf:cheap",
         predicate=lambda e: e.task == HFTask.CHAT_COMPLETION
-            and e.cost_marker in ("free", "cheap"),
+        and e.cost_marker in ("free", "cheap"),
         top_n=3,
         description="Cheapest HF route under monthly credits",
     ),
@@ -185,8 +185,7 @@ def build_managed_aliases(entries: list[SnapshotEntry]) -> dict[str, list[dict]]
         if not picks:
             continue
         out[bucket.alias] = [
-            {"provider": _PROVIDER_ID, "model": e.router_model_id}
-            for e in picks
+            {"provider": _PROVIDER_ID, "model": e.router_model_id} for e in picks
         ]
     return out
 
@@ -244,13 +243,7 @@ def write_managed_aliases(
         )
     else:
         new_text = (
-            original.rstrip()
-            + "\n\n"
-            + _BEGIN_MARK
-            + "\n"
-            + body
-            + _END_MARK
-            + "\n"
+            original.rstrip() + "\n\n" + _BEGIN_MARK + "\n" + body + _END_MARK + "\n"
         )
 
     # Parse-check before writing — never poison the alias file.

@@ -210,6 +210,22 @@ def client(monkeypatch):
     monkeypatch.setenv("API_KEYS", "test-key-abc")
     monkeypatch.setenv("AUTH_MODE", "required")
 
+    # Saving a key runs async catalog discovery as well as the sync probe.
+    # Keep both steps in process, including the discovery token exchange.
+    def discover(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "iam.cloud.ibm.com" and request.method == "POST":
+            return httpx.Response(200, json={"access_token": "fixture", "expires_in": 3600})
+        if request.url.host == "us-south.ml.cloud.ibm.com" and request.method == "GET":
+            return httpx.Response(200, json={"resources": []})
+        pytest.fail("unexpected network target during source configuration")
+
+    real_client = httpx.AsyncClient
+
+    def offline_client(*args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(discover)
+        return real_client(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", offline_client)
     from ollabridge.api.sources_routes import router
 
     app = FastAPI()

@@ -149,7 +149,15 @@ class OpenAICompatibleAdapter(BaseProviderAdapter):
             async with httpx.AsyncClient(timeout=10.0) as client:
                 resp = await client.get(self._models_url(), headers=self._headers())
                 return resp.status_code == 200
-        except Exception:
+        except (
+            httpx.HTTPError,
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            RuntimeError,
+        ):
             return False
 
     async def list_models(self) -> list[dict]:

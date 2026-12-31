@@ -20,15 +20,14 @@ import sys
 import time
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Optional
+from typing import Any
 
 import httpx
+from websockets.exceptions import WebSocketException
 
 try:
-    from ollabridge.core.websocket_client import (
-        connection_options,
-        websocket_connect as ws_connect,
-    )
+    from ollabridge.core.websocket_client import connection_options
+    from ollabridge.core.websocket_client import websocket_connect as ws_connect
 except ImportError:
     ws_connect = None  # type: ignore[assignment]
 
@@ -40,11 +39,17 @@ from ollabridge.cloud.device_config import (
 )
 from ollabridge.cloud.homepilot_image_relay import (
     CAPABILITY_OP as HOMEPILOT_IMAGE_CAPABILITY_OP,
-    GENERATE_OP as HOMEPILOT_IMAGE_GENERATE_OP,
-    RELAY_CAPABILITY as HOMEPILOT_IMAGE_RELAY_CAPABILITY,
-    capability as homepilot_image_capability,
-    generate as homepilot_image_generate,
 )
+from ollabridge.cloud.homepilot_image_relay import (
+    GENERATE_OP as HOMEPILOT_IMAGE_GENERATE_OP,
+)
+from ollabridge.cloud.homepilot_image_relay import (
+    RELAY_CAPABILITY as HOMEPILOT_IMAGE_RELAY_CAPABILITY,
+)
+from ollabridge.cloud.homepilot_image_relay import (
+    capability as homepilot_image_capability,
+)
+from ollabridge.cloud.homepilot_image_relay import generate as homepilot_image_generate
 
 log = logging.getLogger("ollabridge.cloud")
 
@@ -96,7 +101,7 @@ class BridgeStatus:
     cloud_url: str = ""
     device_id: str = ""
     models_shared: list[str] = field(default_factory=list)
-    connected_since: Optional[float] = None
+    connected_since: float | None = None
     last_error: str = ""
     pairing_code: str = ""
     pairing_expires_at: float = 0.0
@@ -143,10 +148,10 @@ class CloudBridgeManager:
         self._hp_enabled = homepilot_enabled
 
         self.status = BridgeStatus()
-        self._task: Optional[asyncio.Task] = None
+        self._task: asyncio.Task | None = None
         self._stop_event = asyncio.Event()
         self._ws: Any = None
-        self._creds: Optional[CloudDeviceCredentials] = None
+        self._creds: CloudDeviceCredentials | None = None
         # Optional reference to the local catalog — set after startup so the
         # heartbeat can ship a richer manifest than the legacy name list.
         self._local_catalog: Any = None
@@ -159,7 +164,7 @@ class CloudBridgeManager:
         self._local_catalog = repository
         self._local_catalog_node_id = node_id
 
-    def _build_catalog_manifest(self) -> Optional[dict[str, Any]]:
+    def _build_catalog_manifest(self) -> dict[str, Any] | None:
         """Compose the catalog payload the cloud Admin ingests."""
         repo = self._local_catalog
         if repo is None or not self._local_catalog_node_id:
@@ -168,32 +173,49 @@ class CloudBridgeManager:
             stats = repo.stats(self._local_catalog_node_id).model_dump(mode="json")
             models = []
             for m in repo.list_models(self._local_catalog_node_id):
-                models.append({
-                    "router_model_id": m.router_model_id,
-                    "external_model_id": m.external_model_id,
-                    "display_name": m.display_name,
-                    "family": m.family,
-                    "parameter_size": m.parameter_size,
-                    "quantization": m.quantization,
-                    "context_window": m.context_window,
-                    "supports_chat": bool(m.capabilities and m.capabilities.supports_chat),
-                    "supports_tools": bool(m.capabilities and m.capabilities.supports_tools),
-                    "supports_vision": bool(m.capabilities and m.capabilities.supports_vision),
-                    "supports_embeddings": bool(m.capabilities and m.capabilities.supports_embeddings),
-                    "enabled": m.enabled,
-                    "is_top_recommended": m.is_top_recommended,
-                    "rank": m.rank,
-                    "score": round(m.score, 4),
-                    "setup_status": m.setup_status.value,
-                    "latency_ms": m.latency_observed_ms,
-                })
+                models.append(
+                    {
+                        "router_model_id": m.router_model_id,
+                        "external_model_id": m.external_model_id,
+                        "display_name": m.display_name,
+                        "family": m.family,
+                        "parameter_size": m.parameter_size,
+                        "quantization": m.quantization,
+                        "context_window": m.context_window,
+                        "supports_chat": bool(
+                            m.capabilities and m.capabilities.supports_chat
+                        ),
+                        "supports_tools": bool(
+                            m.capabilities and m.capabilities.supports_tools
+                        ),
+                        "supports_vision": bool(
+                            m.capabilities and m.capabilities.supports_vision
+                        ),
+                        "supports_embeddings": bool(
+                            m.capabilities and m.capabilities.supports_embeddings
+                        ),
+                        "enabled": m.enabled,
+                        "is_top_recommended": m.is_top_recommended,
+                        "rank": m.rank,
+                        "score": round(m.score, 4),
+                        "setup_status": m.setup_status.value,
+                        "latency_ms": m.latency_observed_ms,
+                    }
+                )
             return {
                 "node_id": self._local_catalog_node_id,
                 "execution_location": "local",
                 "stats": stats,
                 "models": models,
             }
-        except Exception as exc:
+        except (
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            RuntimeError,
+        ) as exc:
             log.warning("Failed to build local catalog manifest: %s", exc)
             return None
 
@@ -303,13 +325,20 @@ class CloudBridgeManager:
         if self._ws:
             try:
                 await self._ws.close()
-            except Exception:
+            except (OSError, RuntimeError, WebSocketException):
                 pass
         if self._task and not self._task.done():
             self._task.cancel()
             try:
                 await self._task
-            except (asyncio.CancelledError, Exception):
+            except (
+                OSError,
+                RuntimeError,
+                WebSocketException,
+                asyncio.CancelledError,
+                httpx.HTTPError,
+                ValueError,
+            ):
                 pass
         self._task = None
         self._ws = None
@@ -325,7 +354,7 @@ class CloudBridgeManager:
 
         try:
             DEFAULT_CLOUD_DEVICE_PATH.unlink(missing_ok=True)
-        except Exception:
+        except OSError:
             pass
         self.status = BridgeStatus()
         self._creds = None
@@ -363,7 +392,15 @@ class CloudBridgeManager:
             manifest = resp.json().get("models", [])
             # Only keep well-formed entries with a model id.
             return [item for item in manifest if item.get("model_id")]
-        except Exception as exc:
+        except (
+            httpx.HTTPError,
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            RuntimeError,
+        ) as exc:
             log.error(
                 "Unable to build approved cloud model manifest (publishing "
                 "nothing — failing closed): %s",
@@ -423,13 +460,28 @@ class CloudBridgeManager:
                     "ok": False,
                     "error": f"Unsupported operation: {op}",
                 }
-        except Exception as exc:
+        except (
+            httpx.HTTPError,
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            RuntimeError,
+            WebSocketException,
+        ) as exc:
             log.error("Cloud request %s failed: %s", req_id, exc)
             response = {"type": "res", "id": req_id, "ok": False, "error": str(exc)}
 
         try:
             await ws.send(json.dumps(response))
-        except Exception as exc:
+        except (
+            OSError,
+            RuntimeError,
+            WebSocketException,
+            TypeError,
+            ValueError,
+        ) as exc:
             log.error("Failed to send response for %s: %s", req_id, exc)
 
     @staticmethod
@@ -508,12 +560,21 @@ class CloudBridgeManager:
 
         try:
             async with httpx.AsyncClient(timeout=180.0) as client, client.stream(
-                "POST", f"{gateway_url}/v1/chat/completions", json=payload, headers=headers
+                "POST",
+                f"{gateway_url}/v1/chat/completions",
+                json=payload,
+                headers=headers,
             ) as resp:
                 if resp.status_code != 200:
                     body = (await resp.aread()).decode("utf-8", "replace")
-                    await send({"type": "error", "id": req_id, "code": "upstream_error",
-                                "message": f"HTTP {resp.status_code}: {body[:300]}"})
+                    await send(
+                        {
+                            "type": "error",
+                            "id": req_id,
+                            "code": "upstream_error",
+                            "message": f"HTTP {resp.status_code}: {body[:300]}",
+                        }
+                    )
                     return
                 async for line in resp.aiter_lines():
                     if not line.startswith("data:"):
@@ -526,11 +587,19 @@ class CloudBridgeManager:
                     except json.JSONDecodeError:
                         continue
                     if chunk.get("error"):
-                        await send({"type": "error", "id": req_id, "code": "upstream_error",
-                                    "message": str(chunk["error"])[:300]})
+                        await send(
+                            {
+                                "type": "error",
+                                "id": req_id,
+                                "code": "upstream_error",
+                                "message": str(chunk["error"])[:300],
+                            }
+                        )
                         return
                     usage = chunk.get("usage") or usage
-                    extensions.update({k: v for k, v in chunk.items() if k.startswith("x_")})
+                    extensions.update(
+                        {k: v for k, v in chunk.items() if k.startswith("x_")}
+                    )
                     for choice in chunk.get("choices") or []:
                         delta = choice.get("delta") or {}
                         frame: dict[str, Any] = {"type": "delta", "id": req_id}
@@ -542,7 +611,11 @@ class CloudBridgeManager:
                             await send(frame)
                         if choice.get("finish_reason"):
                             finish_reason = choice["finish_reason"]
-            done: dict[str, Any] = {"type": "done", "id": req_id, "finish_reason": finish_reason}
+            done: dict[str, Any] = {
+                "type": "done",
+                "id": req_id,
+                "finish_reason": finish_reason,
+            }
             if usage:
                 done["usage"] = usage
             if extensions:
@@ -551,7 +624,14 @@ class CloudBridgeManager:
         except Exception as exc:  # noqa: BLE001 - every failure must end the stream
             log.error("Cloud stream %s failed: %s", req_id, exc)
             try:
-                await send({"type": "error", "id": req_id, "code": "device_error", "message": str(exc)[:300]})
+                await send(
+                    {
+                        "type": "error",
+                        "id": req_id,
+                        "code": "device_error",
+                        "message": str(exc)[:300],
+                    }
+                )
             except Exception as send_exc:  # noqa: BLE001
                 log.error("Failed to send stream error for %s: %s", req_id, send_exc)
 
@@ -622,7 +702,7 @@ class CloudBridgeManager:
             # Strip scheme to get host:port
             for prefix in ("wss://", "ws://", "https://", "http://"):
                 if raw_url.startswith(prefix):
-                    host_part = raw_url[len(prefix):]
+                    host_part = raw_url[len(prefix) :]
                     scheme = "wss" if prefix in ("wss://", "https://") else "ws"
                     break
             else:
@@ -687,9 +767,7 @@ class CloudBridgeManager:
                     )
 
                     # Start periodic model refresh
-                    refresh_task = asyncio.create_task(
-                        self._model_refresh_loop(ws)
-                    )
+                    refresh_task = asyncio.create_task(self._model_refresh_loop(ws))
 
                     try:
                         async for raw in ws:
@@ -710,7 +788,18 @@ class CloudBridgeManager:
 
             except asyncio.CancelledError:
                 break
-            except Exception as exc:
+            except (
+                httpx.HTTPError,
+                OSError,
+                ValueError,
+                TypeError,
+                KeyError,
+                AttributeError,
+                RuntimeError,
+                WebSocketException,
+                asyncio.TimeoutError,
+                EOFError,
+            ) as exc:
                 # A 4401/4403 close means the cloud rejected our device token:
                 # the device was unlinked or its access was revoked in
                 # OllaBridge Cloud (or the token is stale). Retrying can never
@@ -784,7 +873,16 @@ class CloudBridgeManager:
             models = await self._send_model_update(ws)
             log.info("Re-published approved models to cloud: %s", models[:8])
             return models
-        except Exception as exc:
+        except (
+            httpx.HTTPError,
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            RuntimeError,
+            WebSocketException,
+        ) as exc:
             log.warning("refresh_models_now failed: %s", exc)
             return self.status.models_shared
 
@@ -795,5 +893,14 @@ class CloudBridgeManager:
             try:
                 models = await self._send_model_update(ws)
                 log.info("Refreshed models with cloud: %s", models[:8])
-            except Exception:
+            except (
+                httpx.HTTPError,
+                OSError,
+                ValueError,
+                TypeError,
+                KeyError,
+                AttributeError,
+                RuntimeError,
+                WebSocketException,
+            ):
                 break

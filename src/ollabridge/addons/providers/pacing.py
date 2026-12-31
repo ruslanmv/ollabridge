@@ -147,7 +147,9 @@ class ProviderGate:
         """Wait out pacing and any cooldown. A cooldown that starts while this
         request sleeps sends it round again, so waiters released together
         after a cooldown are spaced out instead of firing at once."""
-        interval = 60.0 / limit.requests_per_minute if limit.requests_per_minute > 0 else 0.0
+        interval = (
+            60.0 / limit.requests_per_minute if limit.requests_per_minute > 0 else 0.0
+        )
         while True:
             self._refuse_if_cooling(limit)
             now = self._clock()
@@ -200,7 +202,11 @@ class ProviderGate:
                 "retry_after": getattr(exc, "retry_after", None),
                 "message": str(exc)[:200],
                 "outcome": outcome,
-                "cooldown_until": self._wall() + self.cooldown_remaining() if self.cooldown_remaining() else None,
+                "cooldown_until": (
+                    self._wall() + self.cooldown_remaining()
+                    if self.cooldown_remaining()
+                    else None
+                ),
             }
         )
 
@@ -229,23 +235,36 @@ class ProviderGate:
                 if now + delay <= deadline:
                     attempt += 1
                     self.retries += 1
-                    self._note(limited, f"retrying in {math.ceil(delay)}s (retry {attempt})")
+                    self._note(
+                        limited, f"retrying in {math.ceil(delay)}s (retry {attempt})"
+                    )
                     logger.warning(
                         "Provider %s is rate limiting; retry %d in %.0fs: %s",
-                        self.provider_id, attempt, delay, limited,
+                        self.provider_id,
+                        attempt,
+                        delay,
+                        limited,
                     )
                     continue
-                self._note(limited, f"gave up after {math.ceil(now - began)}s (max wait {limit.max_wait_seconds}s)")
+                self._note(
+                    limited,
+                    f"gave up after {math.ceil(now - began)}s (max wait {limit.max_wait_seconds}s)",
+                )
             else:
                 if limit.cooldown_seconds:
-                    hold = max(float(limit.cooldown_seconds), float(getattr(limited, "retry_after", None) or 0.0))
+                    hold = max(
+                        float(limit.cooldown_seconds),
+                        float(getattr(limited, "retry_after", None) or 0.0),
+                    )
                     self.cooldown_until = max(self.cooldown_until, now + hold)
                 self._note(limited, "failed fast")
             # Tell the client how long to back off: the cooldown when there is
             # one, else whatever the provider said.
             remaining = self.cooldown_remaining()
             if remaining:
-                limited.retry_after = max(remaining, float(getattr(limited, "retry_after", None) or 0.0))
+                limited.retry_after = max(
+                    remaining, float(getattr(limited, "retry_after", None) or 0.0)
+                )
             raise limited
 
     # ── dashboard ───────────────────────────────────────────

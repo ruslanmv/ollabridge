@@ -23,7 +23,7 @@ import html
 import logging
 import re
 import time
-from typing import Any, Optional
+from typing import Any
 
 import httpx
 
@@ -38,17 +38,19 @@ MAX_RESULTS = 30
 MAX_TAGS = 16
 
 # A model name as the library spells it: ``qwen2.5`` or ``namespace/model``.
-_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)?$", re.I)
-_TAG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$", re.I)
+_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)?$", re.IGNORECASE)
+_TAG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$", re.IGNORECASE)
 # A parameter-size chip on a result card: 0.5b, 7b, 235b, 335m, e2b.
-_SIZE_RE = re.compile(r"^(e?\d+(\.\d+)?[bmk]|\d+x\d+(\.\d+)?b)$", re.I)
+_SIZE_RE = re.compile(r"^(e?\d+(\.\d+)?[bmk]|\d+x\d+(\.\d+)?b)$", re.IGNORECASE)
 
 _RESULT_RE = re.compile(
-    r'<li[^>]*>\s*<a href="/([^"]+)"[^>]*>(.*?)</a>\s*</li>', re.S
+    r'<li[^>]*>\s*<a href="/([^"]+)"[^>]*>(.*?)</a>\s*</li>', re.DOTALL
 )
 # The small rounded labels on a card: parameter sizes and capabilities.
-_CHIP_RE = re.compile(r'<span\b[^>]*\bclass="[^"]*\brounded-md\b[^"]*"[^>]*>(.*?)</span>', re.S)
-_DESCRIPTION_RE = re.compile(r"<p[^>]*>(.*?)</p>", re.S)
+_CHIP_RE = re.compile(
+    r'<span\b[^>]*\bclass="[^"]*\brounded-md\b[^"]*"[^>]*>(.*?)</span>', re.DOTALL
+)
+_DESCRIPTION_RE = re.compile(r"<p[^>]*>(.*?)</p>", re.DOTALL)
 _DOWNLOADS_RE = re.compile(r'title="([\d,]+) downloads"')
 _TAG_COUNT_RE = re.compile(r">\s*([\d,]+) tags?\s*<")
 _UPDATED_RE = re.compile(r'title="Updated ([^"]+)"')
@@ -59,11 +61,21 @@ HF_API_URL = "https://huggingface.co/api/models"
 # A Hub repository id: ``owner/repo``.
 _HF_REPO_RE = re.compile(r"^[A-Za-z0-9][\w.-]*/[A-Za-z0-9][\w.-]*$")
 # The quantization a GGUF file name ends with: ...-Q4_K_M.gguf, ...-F16.gguf.
-_QUANT_RE = re.compile(r"[-._]((?:I?Q\d[A-Z0-9_]*|BF16|F16|F32))\.gguf$", re.I)
+_QUANT_RE = re.compile(r"[-._]((?:I?Q\d[A-Z0-9_]*|BF16|F16|F32))\.gguf$", re.IGNORECASE)
 # One model split over several files; Ollama cannot install those from the Hub.
-_SPLIT_RE = re.compile(r"-\d{5}-of-\d{5}\.gguf$", re.I)
+_SPLIT_RE = re.compile(r"-\d{5}-of-\d{5}\.gguf$", re.IGNORECASE)
 # The builds people actually run, best default first. Others follow by size.
-_QUANT_ORDER = ("Q4_K_M", "Q5_K_M", "Q6_K", "Q8_0", "Q4_K_S", "Q3_K_M", "Q4_0", "IQ4_XS", "Q2_K")
+_QUANT_ORDER = (
+    "Q4_K_M",
+    "Q5_K_M",
+    "Q6_K",
+    "Q8_0",
+    "Q4_K_S",
+    "Q3_K_M",
+    "Q4_0",
+    "IQ4_XS",
+    "Q2_K",
+)
 MAX_QUANTS = 12
 
 
@@ -71,7 +83,9 @@ def valid_hf_repo(repo: str) -> bool:
     return bool(_HF_REPO_RE.match(repo or ""))
 
 
-def gguf_quantizations(siblings: list[dict[str, Any]], repo: str) -> list[dict[str, Any]]:
+def gguf_quantizations(
+    siblings: list[dict[str, Any]], repo: str
+) -> list[dict[str, Any]]:
     """The installable builds in a Hub repository's file list, as pull choices."""
     builds: dict[str, dict[str, Any]] = {}
     for entry in siblings:
@@ -93,7 +107,10 @@ def gguf_quantizations(siblings: list[dict[str, Any]], repo: str) -> list[dict[s
 
     def rank(build: dict[str, Any]) -> tuple[int, int]:
         tag = build["tag"]
-        return (_QUANT_ORDER.index(tag) if tag in _QUANT_ORDER else len(_QUANT_ORDER), build["size_bytes"] or 0)
+        return (
+            _QUANT_ORDER.index(tag) if tag in _QUANT_ORDER else len(_QUANT_ORDER),
+            build["size_bytes"] or 0,
+        )
 
     return sorted(builds.values(), key=rank)[:MAX_QUANTS]
 
@@ -110,7 +127,7 @@ def _text(fragment: str) -> str:
     return " ".join(html.unescape(_MARKUP_RE.sub(" ", fragment)).split())
 
 
-def _int(match: Optional[re.Match]) -> Optional[int]:
+def _int(match: re.Match | None) -> int | None:
     return int(match.group(1).replace(",", "")) if match else None
 
 
@@ -125,7 +142,7 @@ def parse_search_html(page: str) -> list[dict[str, Any]]:
     for href, body in _RESULT_RE.findall(page):
         if "<h2" not in body:
             continue  # navigation and footer links
-        name = href[len("library/"):] if href.startswith("library/") else href
+        name = href.removeprefix("library/")
         if not valid_name(name) or name in seen:
             continue
         seen.add(name)
@@ -151,7 +168,9 @@ def parse_search_html(page: str) -> list[dict[str, Any]]:
 def manifest_bytes(manifest: dict[str, Any]) -> int:
     """Download size of a registry manifest: its layers plus the config blob."""
     layers = manifest.get("layers") or []
-    total = sum(int(layer.get("size") or 0) for layer in layers if isinstance(layer, dict))
+    total = sum(
+        int(layer.get("size") or 0) for layer in layers if isinstance(layer, dict)
+    )
     config = manifest.get("config")
     if isinstance(config, dict):
         total += int(config.get("size") or 0)
@@ -161,7 +180,12 @@ def manifest_bytes(manifest: dict[str, Any]) -> int:
 class OllamaLibrary:
     """Search and size lookups against the public Ollama library."""
 
-    def __init__(self, *, timeout: float = 15.0, transport: Optional[httpx.AsyncBaseTransport] = None) -> None:
+    def __init__(
+        self,
+        *,
+        timeout: float = 15.0,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
         self._timeout = timeout
         self._transport = transport
         self._search_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
@@ -189,7 +213,9 @@ class OllamaLibrary:
             response.raise_for_status()
         results = parse_search_html(response.text)
         if not results:
-            logger.warning("ollama library search returned no parseable results for %r", key)
+            logger.warning(
+                "ollama library search returned no parseable results for %r", key
+            )
         self._search_cache[key] = (time.monotonic(), results)
         return results
 
@@ -209,11 +235,18 @@ class OllamaLibrary:
             known = self._size_cache.get(ref)
             if known and time.monotonic() - known[0] < SEARCH_TTL_S:
                 return dict(known[1])
-            row: dict[str, Any] = {"tag": tag, "ref": ref, "size_bytes": None, "available": True}
+            row: dict[str, Any] = {
+                "tag": tag,
+                "ref": ref,
+                "size_bytes": None,
+                "available": True,
+            }
             try:
                 response = await client.get(
                     f"{REGISTRY_URL}/v2/{repository}/manifests/{tag}",
-                    headers={"Accept": "application/vnd.docker.distribution.manifest.v2+json"},
+                    headers={
+                        "Accept": "application/vnd.docker.distribution.manifest.v2+json"
+                    },
                 )
                 if response.status_code == 200:
                     row["size_bytes"] = manifest_bytes(response.json()) or None
@@ -232,7 +265,12 @@ class OllamaLibrary:
 class HuggingFaceLibrary:
     """GGUF repositories on the Hugging Face Hub that Ollama can install."""
 
-    def __init__(self, *, timeout: float = 15.0, transport: Optional[httpx.AsyncBaseTransport] = None) -> None:
+    def __init__(
+        self,
+        *,
+        timeout: float = 15.0,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
         self._timeout = timeout
         self._transport = transport
         self._search_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
@@ -254,7 +292,12 @@ class HuggingFaceLibrary:
         cached = self._search_cache.get(key.lower())
         if cached and time.monotonic() - cached[0] < SEARCH_TTL_S:
             return cached[1]
-        params = {"filter": "gguf", "sort": "downloads", "direction": "-1", "limit": str(MAX_RESULTS)}
+        params = {
+            "filter": "gguf",
+            "sort": "downloads",
+            "direction": "-1",
+            "limit": str(MAX_RESULTS),
+        }
         if key:
             params["search"] = key
         async with self._http() as client:
@@ -273,7 +316,9 @@ class HuggingFaceLibrary:
                 "updated": None,
             }
             for row in rows
-            if isinstance(row, dict) and valid_hf_repo(str(row.get("id") or "")) and not row.get("private")
+            if isinstance(row, dict)
+            and valid_hf_repo(str(row.get("id") or ""))
+            and not row.get("private")
         ]
         self._search_cache[key.lower()] = (time.monotonic(), results)
         return results
@@ -281,7 +326,9 @@ class HuggingFaceLibrary:
     async def quantizations(self, repo: str) -> list[dict[str, Any]]:
         """The builds of one repository, each with its size and pull reference."""
         async with self._http() as client:
-            response = await client.get(f"{HF_API_URL}/{repo}", params={"blobs": "true"})
+            response = await client.get(
+                f"{HF_API_URL}/{repo}", params={"blobs": "true"}
+            )
             response.raise_for_status()
             detail = response.json()
         siblings = detail.get("siblings") if isinstance(detail, dict) else None

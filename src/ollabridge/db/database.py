@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from sqlmodel import SQLModel, create_engine, Session
+from sqlmodel import Session, SQLModel, create_engine
+
 from ollabridge.core.settings import settings
 
 

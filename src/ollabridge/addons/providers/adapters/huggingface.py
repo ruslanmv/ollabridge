@@ -89,7 +89,9 @@ class HuggingFaceAdapter(BaseProviderAdapter):
         timeout: float = 120.0,
         bill_to: str | None = None,
     ) -> None:
-        super().__init__(base_url=base_url or HF_ROUTER_BASE, api_key=api_key, timeout=timeout)
+        super().__init__(
+            base_url=base_url or HF_ROUTER_BASE, api_key=api_key, timeout=timeout
+        )
         self.bill_to = bill_to
 
     # ── HTTP plumbing ───────────────────────────────────────
@@ -199,5 +201,13 @@ class HuggingFaceAdapter(BaseProviderAdapter):
                 )
                 # 401/403 still means HF is reachable — we just don't have a token.
                 return response.status_code < 500
-        except Exception:
+        except (
+            httpx.HTTPError,
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            RuntimeError,
+        ):
             return False

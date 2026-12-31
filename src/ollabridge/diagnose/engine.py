@@ -93,7 +93,9 @@ class Budget:
         return len(self._accepted)
 
 
-def plan_levels(levels: list[int], per_level: int, available: int, cost: int = 1) -> list[tuple[int, int]]:
+def plan_levels(
+    levels: list[int], per_level: int, available: int, cost: int = 1
+) -> list[tuple[int, int]]:
     """``(concurrency, operations)`` for each level that fits in *available*
     HTTP requests. A level needs two rounds to mean anything, so it runs at
     least ``2 × concurrency`` operations."""
@@ -135,7 +137,11 @@ async def run_level(
             sample = await op()
             level.samples.append(sample)
             budget.note_accepted(sample.accepted_requests)
-            if sample.outcome == RATE_LIMITED and stop_on_rate_limit and not level.stopped:
+            if (
+                sample.outcome == RATE_LIMITED
+                and stop_on_rate_limit
+                and not level.stopped
+            ):
                 level.stopped = "the endpoint answered with a rate limit"
                 limited = True
 
@@ -162,7 +168,9 @@ async def sweep(
     best = 0.0
     reason = "every planned level ran"
     for concurrency, count in plan:
-        level = await run_level(op, concurrency=concurrency, count=count, budget=budget, clock=clock)
+        level = await run_level(
+            op, concurrency=concurrency, count=count, budget=budget, clock=clock
+        )
         results.append(level)
         if on_level is not None:
             on_level(level)
@@ -170,9 +178,7 @@ async def sweep(
             reason = f"stopped at concurrency {concurrency}: {level.stopped}"
             break
         if level.error_rate >= ERROR_RATE_STOP:
-            reason = (
-                f"stopped at concurrency {concurrency}: {level.error_rate:.0%} of its requests failed"
-            )
+            reason = f"stopped at concurrency {concurrency}: {level.error_rate:.0%} of its requests failed"
             break
         if best and level.throughput < THROUGHPUT_DROP_STOP * best:
             reason = (

@@ -11,30 +11,33 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-from typing import Optional, TypedDict
+from typing import TypedDict
 
 
 class GpuInfo(TypedDict):
     vendor: str
     name: str
-    vram_mb: Optional[int]
+    vram_mb: int | None
 
 
-def detect_gpu() -> Optional[GpuInfo]:
+def detect_gpu() -> GpuInfo | None:
     """Detect the primary GPU. Tries NVIDIA first, then Apple Silicon."""
     return _detect_nvidia() or _detect_apple()
 
 
-def _detect_nvidia() -> Optional[GpuInfo]:
+def _detect_nvidia() -> GpuInfo | None:
     exe = shutil.which("nvidia-smi")
     if not exe:
         return None
     try:
         out = subprocess.run(
             [exe, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, timeout=5,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
         )
-    except Exception:
+    except (OSError, subprocess.SubprocessError, ValueError):
         return None
     if out.returncode != 0 or not out.stdout.strip():
         return None
@@ -42,7 +45,7 @@ def _detect_nvidia() -> Optional[GpuInfo]:
     first = out.stdout.strip().splitlines()[0]
     parts = [p.strip() for p in first.split(",")]
     name = parts[0] if parts else "NVIDIA GPU"
-    vram_mb: Optional[int] = None
+    vram_mb: int | None = None
     if len(parts) > 1:
         try:
             vram_mb = int(float(parts[1]))
@@ -51,7 +54,7 @@ def _detect_nvidia() -> Optional[GpuInfo]:
     return {"vendor": "nvidia", "name": name, "vram_mb": vram_mb}
 
 
-def _detect_apple() -> Optional[GpuInfo]:
+def _detect_apple() -> GpuInfo | None:
     import platform
 
     if platform.system() != "Darwin" or platform.machine() != "arm64":
@@ -62,10 +65,13 @@ def _detect_apple() -> Optional[GpuInfo]:
     try:
         out = subprocess.run(
             ["sysctl", "-n", "machdep.cpu.brand_string"],
-            capture_output=True, text=True, timeout=3,
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
         )
         if out.returncode == 0 and out.stdout.strip():
             name = out.stdout.strip()
-    except Exception:
+    except (OSError, subprocess.SubprocessError, ValueError):
         pass
     return {"vendor": "apple", "name": name, "vram_mb": None}

@@ -9,7 +9,6 @@ are the target contract both sides converge on. Permission strings are
 from __future__ import annotations
 
 from enum import Enum
-from typing import FrozenSet
 
 
 class Permission(str, Enum):
@@ -27,7 +26,7 @@ class Permission(str, Enum):
     ORG_ADMIN = "org:admin"
 
 
-PERMISSIONS: FrozenSet[str] = frozenset(p.value for p in Permission)
+PERMISSIONS: frozenset[str] = frozenset(p.value for p in Permission)
 
 
 class Role(str, Enum):

@@ -36,8 +36,16 @@ def _finding(level: str, subject: str, detail: str, fix: str = "") -> Finding:
 
 
 def _limit_text(limits: Mapping[str, Any]) -> str:
-    pace = f"{limits['requests_per_minute']}/minute" if limits["requests_per_minute"] else "no pace"
-    cap = f"{limits['max_concurrent']} at once" if limits["max_concurrent"] else "no cap on parallel calls"
+    pace = (
+        f"{limits['requests_per_minute']}/minute"
+        if limits["requests_per_minute"]
+        else "no pace"
+    )
+    cap = (
+        f"{limits['max_concurrent']} at once"
+        if limits["max_concurrent"]
+        else "no cap on parallel calls"
+    )
     mode = (
         f"waits and retries up to {limits['max_wait_seconds']} s"
         if limits["on_rate_limit"] == "wait_retry"
@@ -47,7 +55,12 @@ def _limit_text(limits: Mapping[str, Any]) -> str:
 
 
 def _provider_finding(
-    pid: str, name: str, limits: Mapping[str, Any], *, requests: int, limited_last_hour: int
+    pid: str,
+    name: str,
+    limits: Mapping[str, Any],
+    *,
+    requests: int,
+    limited_last_hour: int,
 ) -> Finding:
     label = name if name == pid else f"{name} ({pid})"
     fix = (
@@ -55,7 +68,11 @@ def _provider_finding(
         "(or Settings → Rate limits → Use suggested)"
     )
     unbounded = not limits["requests_per_minute"] and not limits["max_concurrent"]
-    used = f"{requests} call(s) routed" + (f", {limited_last_hour} rate-limited in the last hour" if limited_last_hour else "")
+    used = f"{requests} call(s) routed" + (
+        f", {limited_last_hour} rate-limited in the last hour"
+        if limited_last_hour
+        else ""
+    )
     if limits["on_rate_limit"] == "fail_fast":
         return _finding(
             "warn",
@@ -104,24 +121,46 @@ def audit_settings(
                 continue
             findings.append(
                 _provider_finding(
-                    row["id"], row.get("name") or row["id"], row["limits"], requests=requests, limited_last_hour=limited
+                    row["id"],
+                    row.get("name") or row["id"],
+                    row["limits"],
+                    requests=requests,
+                    limited_last_hour=limited,
                 )
             )
         if idle:
             findings.append(
-                _finding("info", "other providers", f"{idle} registered provider(s) have no limits and no calls since the gateway started")
+                _finding(
+                    "info",
+                    "other providers",
+                    f"{idle} registered provider(s) have no limits and no calls since the gateway started",
+                )
             )
         if not rows:
-            findings.append(_finding("info", "providers", "no provider is registered in the running gateway"))
+            findings.append(
+                _finding(
+                    "info",
+                    "providers",
+                    "no provider is registered in the running gateway",
+                )
+            )
     else:
         cfg = cfg or rate_limits.current()
         inbound = cfg.inbound.model_dump()
         findings.append(
-            _finding("info", "gateway", "not running: read from the saved settings; calls per provider are not known")
+            _finding(
+                "info",
+                "gateway",
+                "not running: read from the saved settings; calls per provider are not known",
+            )
         )
         for pid, name in sorted((source_ids or {}).items()):
             limit = cfg.providers.get(pid) or DEFAULT_PROVIDER_LIMIT
-            findings.append(_provider_finding(pid, name, limit.model_dump(), requests=0, limited_last_hour=0))
+            findings.append(
+                _provider_finding(
+                    pid, name, limit.model_dump(), requests=0, limited_last_hour=0
+                )
+            )
 
     if inbound.get("enabled"):
         rpm = int(inbound.get("requests_per_minute") or 0)
@@ -133,12 +172,22 @@ def audit_settings(
                 "inbound limit",
                 f"on: {rpm} model calls a minute per client"
                 + (f", {refused} refused in the last hour" if refused else "")
-                + (". A parallel run from one client is cut at that rate" if level == "warn" else ""),
-                "raise it, or turn it off, in Settings → Rate limits" if level == "warn" else "",
+                + (
+                    ". A parallel run from one client is cut at that rate"
+                    if level == "warn"
+                    else ""
+                ),
+                (
+                    "raise it, or turn it off, in Settings → Rate limits"
+                    if level == "warn"
+                    else ""
+                ),
             )
         )
     else:
-        findings.append(_finding("ok", "inbound limit", "off: the gateway itself refuses no caller"))
+        findings.append(
+            _finding("ok", "inbound limit", "off: the gateway itself refuses no caller")
+        )
 
     connect = env.get("OLLABRIDGE_CONNECT_TIMEOUT_S") or "10"
     network = (env.get("OLLABRIDGE_NETWORK_CHECK") or "on").lower()
@@ -154,9 +203,11 @@ def audit_settings(
         _finding(
             "ok" if network not in ("0", "off", "false", "no", "disabled") else "info",
             "network check",
-            "on: a lost connection is answered in seconds, not after a timeout per call"
-            if network not in ("0", "off", "false", "no", "disabled")
-            else "off (OLLABRIDGE_NETWORK_CHECK): a lost connection costs every call its full timeout",
+            (
+                "on: a lost connection is answered in seconds, not after a timeout per call"
+                if network not in ("0", "off", "false", "no", "disabled")
+                else "off (OLLABRIDGE_NETWORK_CHECK): a lost connection costs every call its full timeout"
+            ),
         )
     )
     return findings
@@ -172,7 +223,11 @@ def configured_source_ids() -> dict[str, str]:
         if not rec.enabled:
             continue
         kind = rec.kind or rec.name
-        pid = dss._provider_id() if dss.is_dynamic(kind) else dss.byok_provider_id(rec.name)
+        pid = (
+            dss._provider_id()
+            if dss.is_dynamic(kind)
+            else dss.byok_provider_id(rec.name)
+        )
         out[pid] = rec.display_name or rec.name
     return out
 
@@ -201,21 +256,33 @@ def apply_provider_limit(
             if got.status_code in (401, 403):
                 raise ApplyError("the gateway refused the API key; nothing was changed")
             if got.status_code != 200:
-                raise ApplyError(f"the gateway answered HTTP {got.status_code}; nothing was changed")
+                raise ApplyError(
+                    f"the gateway answered HTTP {got.status_code}; nothing was changed"
+                )
             settings = got.json()["settings"]
             before = (settings.get("providers") or {}).get(provider_id)
             settings.setdefault("providers", {})[provider_id] = wanted
             put = client.put(url, headers=headers, json={"settings": settings})
             if put.status_code != 200:
-                raise ApplyError(f"the gateway refused the change (HTTP {put.status_code}): {put.text[:200]}")
-            return {"where": "the running gateway (applies now)", "before": before, "after": wanted}
+                raise ApplyError(
+                    f"the gateway refused the change (HTTP {put.status_code}): {put.text[:200]}"
+                )
+            return {
+                "where": "the running gateway (applies now)",
+                "before": before,
+                "after": wanted,
+            }
     except httpx.TransportError:
         pass  # no gateway on that port: write the file it reads at start
     rate_limits.reload()
     current = rate_limits.current()
     previous = current.providers.get(provider_id)
     rate_limits.save(
-        current.model_copy(update={"providers": {**current.providers, provider_id: ProviderLimit(**wanted)}})
+        current.model_copy(
+            update={
+                "providers": {**current.providers, provider_id: ProviderLimit(**wanted)}
+            }
+        )
     )
     return {
         "where": "the settings file (applies when the gateway next starts)",

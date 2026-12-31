@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from sqlmodel import SQLModel, Field
+
+from sqlmodel import Field, SQLModel
 
 
 def utcnow() -> datetime:

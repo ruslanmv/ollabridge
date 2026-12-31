@@ -7,10 +7,13 @@ usage can not leak into another's.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from contextvars import ContextVar
-from typing import Any, Mapping, Optional
+from typing import Any
 
-_raw_usage: ContextVar[Optional[Mapping[str, Any]]] = ContextVar("ollabridge_raw_usage", default=None)
+_raw_usage: ContextVar[Mapping[str, Any] | None] = ContextVar(
+    "ollabridge_raw_usage", default=None
+)
 
 
 def note_raw_usage(raw: Any) -> None:
@@ -19,7 +22,7 @@ def note_raw_usage(raw: Any) -> None:
         _raw_usage.set(raw)
 
 
-def take_raw_usage() -> Optional[Mapping[str, Any]]:
+def take_raw_usage() -> Mapping[str, Any] | None:
     """Return and clear the noted block."""
     raw = _raw_usage.get()
     if raw is not None:
@@ -27,7 +30,9 @@ def take_raw_usage() -> Optional[Mapping[str, Any]]:
     return raw
 
 
-_route: ContextVar[Optional[tuple[str, str]]] = ContextVar("ollabridge_usage_route", default=None)
+_route: ContextVar[tuple[str, str] | None] = ContextVar(
+    "ollabridge_usage_route", default=None
+)
 
 
 def note_route(provider_id: str, model: str) -> None:
@@ -35,7 +40,7 @@ def note_route(provider_id: str, model: str) -> None:
     _route.set((provider_id, model))
 
 
-def take_route() -> Optional[tuple[str, str]]:
+def take_route() -> tuple[str, str] | None:
     route = _route.get()
     if route is not None:
         _route.set(None)

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Literal, Optional
+from typing import Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -45,11 +45,15 @@ class RecommendationsToggle(BaseModel):
 
 
 @router.get("/search", dependencies=[Depends(require_api_key)])
-async def search_library(q: str = Query(default="", max_length=80), source: Source = "ollama"):
+async def search_library(
+    q: str = Query(default="", max_length=80), source: Source = "ollama"
+):
     try:
         results = await (_huggingface if source == "huggingface" else _ollama).search(q)
     except httpx.HTTPError as exc:
-        raise HTTPException(502, f"{_SOURCE_SITE[source]} could not be reached ({type(exc).__name__}).")
+        raise HTTPException(
+            502, f"{_SOURCE_SITE[source]} could not be reached ({type(exc).__name__})."
+        )
     return {"query": q.strip(), "source": source, "results": results}
 
 
@@ -57,26 +61,42 @@ async def search_library(q: str = Query(default="", max_length=80), source: Sour
 async def library_tags(
     name: str = Query(..., max_length=160),
     source: Source = "ollama",
-    tags: Optional[str] = Query(default=None, max_length=400, description="Ollama only, comma separated; default: latest"),
+    tags: str | None = Query(
+        default=None,
+        max_length=400,
+        description="Ollama only, comma separated; default: latest",
+    ),
 ):
     """The builds a model can be downloaded as: the pull reference and size of each."""
     if source == "huggingface":
         if not valid_hf_repo(name):
             raise HTTPException(422, "Not a Hugging Face repository id.")
         try:
-            return {"name": name, "source": source, "tags": await _huggingface.quantizations(name)}
+            return {
+                "name": name,
+                "source": source,
+                "tags": await _huggingface.quantizations(name),
+            }
         except httpx.HTTPError as exc:
-            raise HTTPException(502, f"huggingface.co could not be reached ({type(exc).__name__}).")
+            raise HTTPException(
+                502, f"huggingface.co could not be reached ({type(exc).__name__})."
+            )
     if not valid_name(name):
         raise HTTPException(422, "Not a library model name.")
     wanted = [t.strip() for t in (tags or "latest").split(",") if t.strip()]
     if not wanted or not all(valid_tag(t) for t in wanted):
         raise HTTPException(422, "Not a valid tag list.")
-    return {"name": name, "source": source, "tags": await _ollama.tag_sizes(name, wanted)}
+    return {
+        "name": name,
+        "source": source,
+        "tags": await _ollama.tag_sizes(name, wanted),
+    }
 
 
 @router.get("/recommendations", dependencies=[Depends(require_api_key)])
-async def recommendations(refresh: bool = False, limit: int = Query(default=12, ge=1, le=50)):
+async def recommendations(
+    refresh: bool = False, limit: int = Query(default=12, ge=1, le=50)
+):
     """Off: ``{"enabled": false}`` and nothing else happens: no hardware
     probe, no download."""
     if not fit.is_enabled():

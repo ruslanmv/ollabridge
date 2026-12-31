@@ -8,15 +8,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Optional
 
+from ollabridge.addons.providers.base import BaseProviderAdapter
 from ollabridge.addons.providers.models import (
     AliasCandidate,
     HealthStatus,
     ProviderConfig,
     ProviderState,
 )
-from ollabridge.addons.providers.base import BaseProviderAdapter
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +32,9 @@ class ProviderRegistry:
 
     # ── Registration ────────────────────────────────────────
 
-    async def register(self, config: ProviderConfig, adapter: BaseProviderAdapter) -> None:
+    async def register(
+        self, config: ProviderConfig, adapter: BaseProviderAdapter
+    ) -> None:
         async with self._lock:
             self._configs[config.id] = config
             self._adapters[config.id] = adapter
@@ -64,13 +65,13 @@ class ProviderRegistry:
 
     # ── Lookups ─────────────────────────────────────────────
 
-    def get_config(self, provider_id: str) -> Optional[ProviderConfig]:
+    def get_config(self, provider_id: str) -> ProviderConfig | None:
         return self._configs.get(provider_id)
 
-    def get_state(self, provider_id: str) -> Optional[ProviderState]:
+    def get_state(self, provider_id: str) -> ProviderState | None:
         return self._states.get(provider_id)
 
-    def get_adapter(self, provider_id: str) -> Optional[BaseProviderAdapter]:
+    def get_adapter(self, provider_id: str) -> BaseProviderAdapter | None:
         return self._adapters.get(provider_id)
 
     def list_providers(self) -> list[ProviderConfig]:
@@ -81,7 +82,9 @@ class ProviderRegistry:
 
     # ── State updates ───────────────────────────────────────
 
-    async def update_health(self, provider_id: str, health: HealthStatus, error: str | None = None) -> None:
+    async def update_health(
+        self, provider_id: str, health: HealthStatus, error: str | None = None
+    ) -> None:
         async with self._lock:
             state = self._states.get(provider_id)
             if not state:

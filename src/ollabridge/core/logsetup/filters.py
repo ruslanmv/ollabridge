@@ -69,7 +69,9 @@ class LevelFilter(logging.Filter):
                 self.component_rules[key] = lvl
             else:
                 logger_rules.append((key, lvl))
-        self.logger_rules = sorted(logger_rules, key=lambda kv: len(kv[0]), reverse=True)
+        self.logger_rules = sorted(
+            logger_rules, key=lambda kv: len(kv[0]), reverse=True
+        )
         self._cache: dict[tuple[str, str], int] = {}
 
     def threshold(self, name: str, component: str) -> int:

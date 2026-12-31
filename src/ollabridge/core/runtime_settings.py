@@ -1,10 +1,10 @@
 """Runtime settings store — persisted to JSON, hot-reloadable from frontend."""
+
 from __future__ import annotations
 
 import json
 import logging
-from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from ollabridge.core.settings import settings
 
@@ -57,7 +57,7 @@ def _load() -> dict[str, Any]:
         try:
             _cache = json.loads(_STORE_FILE.read_text())
             return _cache
-        except Exception:
+        except (OSError, ValueError):
             pass
     _cache = dict(_DEFAULTS)
     return _cache

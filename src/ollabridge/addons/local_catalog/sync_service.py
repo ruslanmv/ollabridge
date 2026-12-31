@@ -19,7 +19,6 @@ import datetime as dt
 import logging
 import os
 from pathlib import Path
-from typing import Optional
 
 import yaml
 
@@ -45,7 +44,7 @@ logger = logging.getLogger(__name__)
 UNREACHABLE_ERROR_PREFIX = "runtime_unreachable"
 
 
-def is_unreachable_error(error: Optional[str]) -> bool:
+def is_unreachable_error(error: str | None) -> bool:
     return bool(error) and error.startswith(UNREACHABLE_ERROR_PREFIX)
 
 
@@ -89,13 +88,17 @@ class LocalCatalogSyncService:
         if lock.locked():
             now = dt.datetime.now(dt.timezone.utc)
             return LocalSyncResult(
-                node_id=node_id, started_at=now, finished_at=now,
+                node_id=node_id,
+                started_at=now,
+                finished_at=now,
                 error="sync_already_running",
             )
 
         async with lock:
             started = dt.datetime.now(dt.timezone.utc)
-            result = LocalSyncResult(node_id=node_id, started_at=started, finished_at=started)
+            result = LocalSyncResult(
+                node_id=node_id, started_at=started, finished_at=started
+            )
             new = 0
 
             try:
@@ -115,11 +118,15 @@ class LocalCatalogSyncService:
                 for m, s in scored:
                     m.score = round(s, 6)
 
-                new, updated = await self.repository.upsert_many(node_id, [m for m, _ in scored])
+                new, updated = await self.repository.upsert_many(
+                    node_id, [m for m, _ in scored]
+                )
                 result.upserted = new + updated
 
                 present_ids = {m.router_model_id for m, _ in scored}
-                result.marked_removed = await self.repository.mark_removed(node_id, present_ids)
+                result.marked_removed = await self.repository.mark_removed(
+                    node_id, present_ids
+                )
 
                 # Re-score against persisted rows (preserves pinned/health), then
                 # promote the top-N for this node.
@@ -132,7 +139,9 @@ class LocalCatalogSyncService:
                     dedupe_family=False,
                 )
                 promoted, demoted = await self.repository.apply_top_recommendation(
-                    node_id, [m.router_model_id for m, _ in top], auto_enable=True,
+                    node_id,
+                    [m.router_model_id for m, _ in top],
+                    auto_enable=True,
                 )
                 result.promoted_to_top = promoted
                 result.demoted_from_top = demoted
@@ -169,13 +178,21 @@ class LocalCatalogSyncService:
             if changes and not result.error:
                 logger.info(
                     "Local catalog changed on node %s: %s (%d models, %.1fs)",
-                    node_id, ", ".join(changes), result.fetched, result.duration_s,
+                    node_id,
+                    ", ".join(changes),
+                    result.fetched,
+                    result.duration_s,
                 )
             else:
                 logger.debug(
                     "local catalog sync node=%s fetched=%d upserted=%d promoted=%d demoted=%d removed=%d (%.1fs)%s",
-                    node_id, result.fetched, result.upserted, result.promoted_to_top,
-                    result.demoted_from_top, result.marked_removed, result.duration_s,
+                    node_id,
+                    result.fetched,
+                    result.upserted,
+                    result.promoted_to_top,
+                    result.demoted_from_top,
+                    result.marked_removed,
+                    result.duration_s,
                     f" error={result.error}" if result.error else "",
                 )
             return result
@@ -188,7 +205,7 @@ class LocalCatalogSyncService:
         node_id: str,
         external_model_id: str,
         runtime: str = "ollama",
-        display_name: Optional[str] = None,
+        display_name: str | None = None,
         enabled: bool = True,
         pinned: bool = False,
         supports_tools: bool = False,
@@ -196,8 +213,10 @@ class LocalCatalogSyncService:
         supports_embeddings: bool = False,
     ) -> LocalModel:
         from ollabridge.addons.local_catalog.schemas import (
-            LocalRuntime, ModelCapabilities,
+            LocalRuntime,
+            ModelCapabilities,
         )
+
         try:
             rt = LocalRuntime(runtime)
         except ValueError:
@@ -276,13 +295,14 @@ class LocalCatalogSyncService:
         fast = pick_top_n(fast_sorted or scored, n=5, require_chat=True)
 
         # Private == best, but bounded to verified models only.
-        private_pool = [(m, s) for m, s in scored if m.setup_status == LocalSetupStatus.VERIFIED]
+        private_pool = [
+            (m, s) for m, s in scored if m.setup_status == LocalSetupStatus.VERIFIED
+        ]
         private = pick_top_n(private_pool or scored, n=5, require_chat=True)
 
         def _entries(rows) -> list[dict]:
             return [
-                {"provider": m.node_id, "model": m.external_model_id}
-                for m, _ in rows
+                {"provider": m.node_id, "model": m.external_model_id} for m, _ in rows
             ]
 
         payload = {

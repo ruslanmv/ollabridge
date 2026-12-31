@@ -25,7 +25,13 @@ from collections.abc import Mapping
 from ollabridge.addons.providers.errors import RATE_LIMIT_TEXT, parse_retry_after
 from ollabridge.diagnose.models import RateHeaders
 
-__all__ = ["RATE_LIMIT_TEXT", "is_rate_limit", "parse_duration", "rate_headers", "retry_after"]
+__all__ = [
+    "RATE_LIMIT_TEXT",
+    "is_rate_limit",
+    "parse_duration",
+    "rate_headers",
+    "retry_after",
+]
 
 _DURATION_PART = re.compile(r"(\d+(?:\.\d+)?)(ms|h|m|s)")
 _NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
@@ -77,11 +83,21 @@ def rate_headers(headers: Mapping[str, str] | None) -> RateHeaders | None:
     policy = h.get("ratelimit-policy")
     if "ratelimit-limit" in h or "ratelimit" in h or policy:
         combined = h.get("ratelimit")
-        limit = _first_number(h.get("ratelimit-limit")) if "ratelimit-limit" in h else None
+        limit = (
+            _first_number(h.get("ratelimit-limit")) if "ratelimit-limit" in h else None
+        )
         if limit is None:
             limit = _param(policy, "q") or _first_number(policy)
-        remaining = _first_number(h.get("ratelimit-remaining")) if "ratelimit-remaining" in h else _param(combined, "r")
-        reset = _reset(h.get("ratelimit-reset")) if "ratelimit-reset" in h else _param(combined, "t")
+        remaining = (
+            _first_number(h.get("ratelimit-remaining"))
+            if "ratelimit-remaining" in h
+            else _param(combined, "r")
+        )
+        reset = (
+            _reset(h.get("ratelimit-reset"))
+            if "ratelimit-reset" in h
+            else _param(combined, "t")
+        )
         window = _param(policy, "w") or _param(h.get("ratelimit-limit"), "w")
         if limit is not None:
             return RateHeaders(limit, remaining, reset, window, "RateLimit-*")

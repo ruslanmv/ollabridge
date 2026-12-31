@@ -13,9 +13,9 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Any, Optional
+from typing import Any
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ollabridge.addons.providers.errors import ProviderError, ProviderQuotaExceeded
@@ -32,17 +32,21 @@ router = APIRouter(prefix="/v1", tags=["media"])
 
 
 class ImageGenerationRequest(BaseModel):
-    model: str = Field(default="ollabridge:image", description="Alias or HF router model id")
+    model: str = Field(
+        default="ollabridge:image", description="Alias or HF router model id"
+    )
     prompt: str = Field(..., min_length=1, max_length=4000)
     n: int = Field(default=1, ge=1, le=4)
     size: str = Field(default="1024x1024")
     response_format: str = Field(default="b64_json", pattern="^(b64_json|url)$")
-    user: Optional[str] = None
+    user: str | None = None
     free_credit_only: bool = Field(default=True)
 
 
 class VideoGenerationRequest(BaseModel):
-    model: str = Field(default="ollabridge:video", description="Alias or HF router model id")
+    model: str = Field(
+        default="ollabridge:video", description="Alias or HF router model id"
+    )
     prompt: str = Field(..., min_length=1, max_length=4000)
     num_frames: int = Field(default=32, ge=8, le=128)
     free_credit_only: bool = Field(default=True)
@@ -74,7 +78,7 @@ def _resolve_model(request: Request, model_or_alias: str) -> tuple[str, dict[str
     }
 
 
-def _hf_credentials(request: Request) -> tuple[Optional[str], Optional[str]]:
+def _hf_credentials(request: Request) -> tuple[str | None, str | None]:
     """Pull the HF token + bill_to from the secret store, with env fallback."""
     import os
 
@@ -95,7 +99,7 @@ def _hf_credentials(request: Request) -> tuple[Optional[str], Optional[str]]:
 @router.post("/images/generations", dependencies=[Depends(require_api_key)])
 async def create_image(
     request: Request,
-    body: ImageGenerationRequest = Body(...),
+    body: ImageGenerationRequest,
 ) -> dict[str, Any]:
     """OpenAI-compatible image generation."""
     token, bill_to = _hf_credentials(request)
@@ -106,7 +110,9 @@ async def create_image(
         )
 
     concrete_model, route_info = _resolve_model(request, body.model)
-    logger.info("Image generation: %s → %s (%s)", body.model, concrete_model, route_info)
+    logger.info(
+        "Image generation: %s → %s (%s)", body.model, concrete_model, route_info
+    )
 
     service = HFMediaService(api_key=token, bill_to=bill_to)
     started = time.monotonic()
@@ -140,7 +146,7 @@ async def create_image(
 @router.post("/videos/generations", dependencies=[Depends(require_api_key)])
 async def create_video(
     request: Request,
-    body: VideoGenerationRequest = Body(...),
+    body: VideoGenerationRequest,
 ) -> dict[str, Any]:
     """Video generation (long-running, synchronous response of base64 bytes)."""
     token, bill_to = _hf_credentials(request)
@@ -151,7 +157,9 @@ async def create_video(
         )
 
     concrete_model, route_info = _resolve_model(request, body.model)
-    logger.info("Video generation: %s → %s (%s)", body.model, concrete_model, route_info)
+    logger.info(
+        "Video generation: %s → %s (%s)", body.model, concrete_model, route_info
+    )
 
     service = HFMediaService(api_key=token, bill_to=bill_to)
     started = time.monotonic()

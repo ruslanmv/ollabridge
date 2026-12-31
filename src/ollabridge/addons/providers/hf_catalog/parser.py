@@ -81,7 +81,9 @@ def _task_from(pipeline: str | None, mapping_task: str | None) -> HFTask:
     return HFTask.OTHER
 
 
-def _capabilities(mapping: dict[str, Any], top_level: dict[str, Any]) -> tuple[bool, bool]:
+def _capabilities(
+    mapping: dict[str, Any], top_level: dict[str, Any]
+) -> tuple[bool, bool]:
     supports_tools = (
         _bool(_dig(mapping, "features", "toolCalling"))
         or _bool(mapping.get("supportsTools"))
@@ -109,8 +111,16 @@ def _get_context_window(entry: dict[str, Any]) -> Any:
 
 def _slim(entry: dict[str, Any]) -> dict[str, Any]:
     keep_keys = (
-        "id", "modelId", "pipeline_tag", "tags", "likes", "downloads",
-        "trendingScore", "library_name", "private", "gated",
+        "id",
+        "modelId",
+        "pipeline_tag",
+        "tags",
+        "likes",
+        "downloads",
+        "trendingScore",
+        "library_name",
+        "private",
+        "gated",
     )
     return {k: entry.get(k) for k in keep_keys if k in entry}
 
@@ -165,11 +175,14 @@ def normalize(raw_models: list[dict[str, Any]]) -> list[HFInferenceModelRow]:
                 or _i(mapping.get("contextWindow"))
                 or ctx_top
             )
-            latency_ms = (
-                _f(_dig(mapping, "performance", "firstTokenLatencyMs"))
-                or _f(_dig(mapping, "performance", "requestLatencyMs"))
+            latency_ms = _f(_dig(mapping, "performance", "firstTokenLatencyMs")) or _f(
+                _dig(mapping, "performance", "requestLatencyMs")
             )
-            latency = (latency_ms / 1000.0) if latency_ms is not None else _f(mapping.get("latency"))
+            latency = (
+                (latency_ms / 1000.0)
+                if latency_ms is not None
+                else _f(mapping.get("latency"))
+            )
             throughput = (
                 _f(_dig(mapping, "performance", "tokensPerSecond"))
                 or _f(mapping.get("tokensPerSecond"))
@@ -179,26 +192,30 @@ def normalize(raw_models: list[dict[str, Any]]) -> list[HFInferenceModelRow]:
             task = _task_from(pipeline_tag, mapping.get("task"))
 
             try:
-                rows.append(HFInferenceModelRow(
-                    model_id=external_model_id,
-                    hf_provider=hf_provider,
-                    router_model_id=router_model_id,
-                    task=task,
-                    input_price_per_1m=in_price,
-                    output_price_per_1m=out_price,
-                    context_window=context_window,
-                    latency_s=latency,
-                    throughput_tps=throughput,
-                    supports_tools=supports_tools,
-                    supports_structured_output=supports_structured,
-                    trending_score=trending,
-                    likes=likes,
-                    downloads=downloads,
-                    labels=labels,
-                    raw={"entry": _slim(entry), "mapping": mapping},
-                ))
+                rows.append(
+                    HFInferenceModelRow(
+                        model_id=external_model_id,
+                        hf_provider=hf_provider,
+                        router_model_id=router_model_id,
+                        task=task,
+                        input_price_per_1m=in_price,
+                        output_price_per_1m=out_price,
+                        context_window=context_window,
+                        latency_s=latency,
+                        throughput_tps=throughput,
+                        supports_tools=supports_tools,
+                        supports_structured_output=supports_structured,
+                        trending_score=trending,
+                        likes=likes,
+                        downloads=downloads,
+                        labels=labels,
+                        raw={"entry": _slim(entry), "mapping": mapping},
+                    )
+                )
             except ValueError as exc:
-                logger.debug("Skipping invalid HF row %s:%s — %s", model_id, hf_provider, exc)
+                logger.debug(
+                    "Skipping invalid HF row %s:%s — %s", model_id, hf_provider, exc
+                )
 
     logger.info("HF parser: produced %d (model, provider) rows", len(rows))
     return rows

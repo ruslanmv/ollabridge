@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import datetime as dt
 from enum import Enum
-from typing import Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -40,16 +39,16 @@ class HFInferenceModelRow(BaseModel):
     hf_provider: str
     router_model_id: str
     task: HFTask = HFTask.CHAT_COMPLETION
-    input_price_per_1m: Optional[float] = None
-    output_price_per_1m: Optional[float] = None
-    context_window: Optional[int] = None
-    latency_s: Optional[float] = None
-    throughput_tps: Optional[float] = None
+    input_price_per_1m: float | None = None
+    output_price_per_1m: float | None = None
+    context_window: int | None = None
+    latency_s: float | None = None
+    throughput_tps: float | None = None
     supports_tools: bool = False
     supports_structured_output: bool = False
-    trending_score: Optional[float] = None
-    likes: Optional[int] = None
-    downloads: Optional[int] = None
+    trending_score: float | None = None
+    likes: int | None = None
+    downloads: int | None = None
     labels: list[str] = Field(default_factory=list)
     raw: dict = Field(default_factory=dict)
 
@@ -72,17 +71,17 @@ class SnapshotEntry(BaseModel):
     task: HFTask = HFTask.CHAT_COMPLETION
     rank: int = 0
     score: float = 0.0
-    input_price_per_1m: Optional[float] = None
-    output_price_per_1m: Optional[float] = None
-    context_window: Optional[int] = None
-    latency_s: Optional[float] = None
-    throughput_tps: Optional[float] = None
+    input_price_per_1m: float | None = None
+    output_price_per_1m: float | None = None
+    context_window: int | None = None
+    latency_s: float | None = None
+    throughput_tps: float | None = None
     supports_tools: bool = False
     supports_structured_output: bool = False
-    trending_score: Optional[float] = None
+    trending_score: float | None = None
     labels: list[str] = Field(default_factory=list)
     manually_added: bool = False
-    last_seen_at: Optional[dt.datetime] = None
+    last_seen_at: dt.datetime | None = None
     missing_sync_count: int = 0
 
     @property
@@ -108,7 +107,7 @@ class SyncResult(BaseModel):
     marked_stale: int = 0
     aliases_written: int = 0
     profile: ScoringProfile = ScoringProfile.FREE_LAB
-    error: Optional[str] = None
+    error: str | None = None
 
     @property
     def duration_s(self) -> float:

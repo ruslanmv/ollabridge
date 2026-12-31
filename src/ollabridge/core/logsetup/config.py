@@ -76,7 +76,9 @@ def level_name(level: int) -> str:
     return _NAMES.get(level) or logging.getLevelName(level).lower()
 
 
-def parse_levels(spec: str | Mapping[str, Any] | Iterable[str] | None) -> tuple[dict[str, int], list[str]]:
+def parse_levels(
+    spec: str | Mapping[str, Any] | Iterable[str] | None,
+) -> tuple[dict[str, int], list[str]]:
     """Parse per-component levels.
 
     Accepts ``"catalog=debug,server=info"``, a list of ``key=level`` strings,
@@ -118,7 +120,7 @@ def _read_dotenv() -> dict[str, str]:
         from dotenv import dotenv_values
 
         return {k: v for k, v in dotenv_values(".env").items() if v is not None}
-    except Exception:
+    except (ImportError, OSError, ValueError):
         return {}
 
 
@@ -153,7 +155,7 @@ class LogConfig:
         environ: Mapping[str, str] | None = None,
         dotenv: Mapping[str, str] | None = None,
         default_level: int = logging.INFO,
-    ) -> "LogConfig":
+    ) -> LogConfig:
         env = os.environ if environ is None else environ
         dotenv_cache: list[Mapping[str, str]] = [] if dotenv is None else [dotenv]
 
@@ -191,7 +193,9 @@ class LogConfig:
         raw_levels, source = pick(levels, ENV_LEVELS)
         rules, bad = parse_levels(raw_levels)
         for entry in bad:
-            problems.append(f"Ignoring log level rule {entry!r} from {source}; expected component=level")
+            problems.append(
+                f"Ignoring log level rule {entry!r} from {source}; expected component=level"
+            )
 
         raw_fmt, source = pick(fmt, ENV_FORMAT)
         resolved_fmt = str(raw_fmt or "auto").strip().lower()
@@ -203,7 +207,11 @@ class LogConfig:
             resolved_fmt = "auto"
 
         raw_utc, _ = pick(utc, ENV_UTC)
-        resolved_utc = raw_utc if isinstance(raw_utc, bool) else str(raw_utc or "").strip().lower() in _TRUE
+        resolved_utc = (
+            raw_utc
+            if isinstance(raw_utc, bool)
+            else str(raw_utc or "").strip().lower() in _TRUE
+        )
 
         return cls(
             level=resolved_level,
@@ -223,7 +231,9 @@ class LogConfig:
         }
 
 
-def validate_cli_levels(values: Iterable[str] | None) -> tuple[str | None, list[str], list[str]]:
+def validate_cli_levels(
+    values: Iterable[str] | None,
+) -> tuple[str | None, list[str], list[str]]:
     """Split repeated ``--log-level`` values into a global level and rules.
 
     ``["info", "catalog=debug"]`` → ``("info", ["catalog=debug"], [])``. The

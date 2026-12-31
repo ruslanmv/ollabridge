@@ -21,7 +21,6 @@ import asyncio
 import datetime as dt
 import logging
 from pathlib import Path
-from typing import Optional
 
 from ollabridge.addons.providers.hf_catalog.alias_writer import (
     build_managed_aliases,
@@ -50,7 +49,7 @@ class HFCatalogSyncService:
         snapshot: CatalogSnapshot,
         client: HuggingFaceCatalogClient,
         aliases_path: Path,
-        registry_reload_hook: Optional[callable] = None,
+        registry_reload_hook: callable | None = None,
     ) -> None:
         self.snapshot = snapshot
         self.client = client
@@ -75,7 +74,8 @@ class HFCatalogSyncService:
             started = dt.datetime.now(dt.timezone.utc)
             try:
                 raw = await self.client.fetch_inference_models(
-                    limit=limit, pipelines=pipelines,
+                    limit=limit,
+                    pipelines=pipelines,
                 )
                 rows = normalize(raw)
                 scored = score_rows(rows, profile=profile)
@@ -105,12 +105,15 @@ class HFCatalogSyncService:
                 )
                 logger.info(
                     "HF catalog sync OK: fetched=%d upserted=%d stale=%d aliases=%d in %.2fs",
-                    len(raw), upserted, marked_stale, aliases_written,
+                    len(raw),
+                    upserted,
+                    marked_stale,
+                    aliases_written,
                     (finished - started).total_seconds(),
                 )
                 return self._last_result
 
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 finished = dt.datetime.now(dt.timezone.utc)
                 self._last_result = SyncResult(
                     started_at=started,
@@ -118,5 +121,5 @@ class HFCatalogSyncService:
                     error=str(exc),
                     profile=profile,
                 )
-                logger.exception("HF catalog sync failed: %s", exc)
+                logger.exception("HF catalog sync failed")
                 return self._last_result

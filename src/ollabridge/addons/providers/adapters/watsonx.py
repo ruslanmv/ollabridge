@@ -292,7 +292,7 @@ class WatsonxAdapter(BaseProviderAdapter):
         try:
             await self._get_json(self._models_url())
             return True
-        except Exception:
+        except (ProviderError, httpx.HTTPError, OSError, ValueError, RuntimeError):
             return False
 
     async def list_models(self) -> list[dict]:

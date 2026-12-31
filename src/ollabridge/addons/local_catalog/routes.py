@@ -15,7 +15,7 @@ the cloud Admin.
 from __future__ import annotations
 
 import logging
-from typing import Optional
+from typing import Annotated
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -24,7 +24,7 @@ from ollabridge.addons.local_catalog.client import LocalRuntimeClient
 from ollabridge.addons.local_catalog.health import LocalModelHealthChecker
 from ollabridge.addons.local_catalog.pulls import LocalPullManager
 from ollabridge.addons.local_catalog.repository import LocalCatalogRepository
-from ollabridge.addons.local_catalog.schemas import LocalModel, LocalSetupStatus
+from ollabridge.addons.local_catalog.schemas import LocalModel
 from ollabridge.addons.local_catalog.sync_service import LocalCatalogSyncService
 from ollabridge.core.security import require_api_key
 from ollabridge.core.settings import settings
@@ -39,7 +39,7 @@ router = APIRouter(prefix="/local", tags=["local-catalog"])
 
 
 class SyncRequest(BaseModel):
-    node_id: Optional[str] = None
+    node_id: str | None = None
     auto_enable: int = Field(default=3, ge=0, le=20)
 
 
@@ -47,7 +47,7 @@ class ManualAddRequest(BaseModel):
     node_id: str
     external_model_id: str
     runtime: str = "ollama"
-    display_name: Optional[str] = None
+    display_name: str | None = None
     enabled: bool = True
     pinned: bool = False
     supports_tools: bool = False
@@ -56,7 +56,7 @@ class ManualAddRequest(BaseModel):
 
 
 class PullRequest(BaseModel):
-    node_id: Optional[str] = None
+    node_id: str | None = None
     model: str
 
 
@@ -64,7 +64,11 @@ class VariantRequest(BaseModel):
     """An installed model under a new name with a fixed context window."""
 
     source: str = Field(min_length=1, max_length=200)
-    name: str = Field(min_length=1, max_length=120, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*(:[A-Za-z0-9._-]+)?$")
+    name: str = Field(
+        min_length=1,
+        max_length=120,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*(:[A-Za-z0-9._-]+)?$",
+    )
     num_ctx: int = Field(ge=512, le=1_048_576)
 
 
@@ -80,7 +84,10 @@ class PinRequest(BaseModel):
 
 
 def _components(request: Request) -> tuple[
-    LocalCatalogRepository, LocalCatalogSyncService, LocalModelHealthChecker, LocalPullManager,
+    LocalCatalogRepository,
+    LocalCatalogSyncService,
+    LocalModelHealthChecker,
+    LocalPullManager,
 ]:
     repo = getattr(request.app.state, "local_catalog_repo", None)
     svc = getattr(request.app.state, "local_catalog_sync", None)
@@ -95,7 +102,7 @@ def _default_node_id() -> str:
     return settings.LOCAL_NODE_ID or "local"
 
 
-def _build_client(base_url: Optional[str] = None) -> LocalRuntimeClient:
+def _build_client(base_url: str | None = None) -> LocalRuntimeClient:
     return LocalRuntimeClient(base_url=base_url or settings.OLLAMA_BASE_URL)
 
 
@@ -163,10 +170,10 @@ async def runtime_info(request: Request, _key: str = Depends(require_api_key)):
 @router.get("/models")
 async def list_models(
     request: Request,
-    node_id: Optional[str] = None,
-    enabled: Optional[bool] = None,
-    top: Optional[bool] = None,
-    family: Optional[str] = None,
+    node_id: str | None = None,
+    enabled: bool | None = None,
+    top: bool | None = None,
+    family: str | None = None,
     limit: int = 500,
     _key: str = Depends(require_api_key),
 ):
@@ -190,7 +197,7 @@ async def list_models(
 @router.get("/models/top")
 async def list_top_models(
     request: Request,
-    node_id: Optional[str] = None,
+    node_id: str | None = None,
     limit: int = 3,
     _key: str = Depends(require_api_key),
 ):
@@ -202,14 +209,16 @@ async def list_top_models(
 @router.post("/models/sync")
 async def sync_models(
     request: Request,
-    body: SyncRequest = Body(default_factory=SyncRequest),
+    body: Annotated[SyncRequest, Body(default_factory=SyncRequest)],
     _key: str = Depends(require_api_key),
 ):
     _repo, svc, _hc, _pulls = _components(request)
     node_id = body.node_id or _default_node_id()
     client = _build_client()
     result = await svc.sync_node(
-        node_id=node_id, client=client, auto_enable_top=body.auto_enable,
+        node_id=node_id,
+        client=client,
+        auto_enable_top=body.auto_enable,
     )
     return result.model_dump(mode="json")
 
@@ -239,7 +248,7 @@ async def add_manual_model(
 async def enable_model(
     router_model_id: str,
     request: Request,
-    body: EnableRequest = Body(default_factory=EnableRequest),
+    body: Annotated[EnableRequest, Body(default_factory=EnableRequest)],
     _key: str = Depends(require_api_key),
 ):
     repo, _svc, _hc, _pulls = _components(request)
@@ -254,7 +263,7 @@ async def enable_model(
 async def pin_model(
     router_model_id: str,
     request: Request,
-    body: PinRequest = Body(default_factory=PinRequest),
+    body: Annotated[PinRequest, Body(default_factory=PinRequest)],
     _key: str = Depends(require_api_key),
 ):
     repo, _svc, _hc, _pulls = _components(request)
@@ -297,7 +306,9 @@ async def delete_model(
     if not m:
         raise HTTPException(404, f"Model not found: {router_model_id}")
     if not m.manually_added:
-        raise HTTPException(400, "Only manually-added catalog entries can be deleted via this endpoint")
+        raise HTTPException(
+            400, "Only manually-added catalog entries can be deleted via this endpoint"
+        )
     await repo.delete(router_model_id)
     await repo.save()
     return {"ok": True, "router_model_id": router_model_id}
@@ -315,7 +326,9 @@ async def pull_model(
     _repo, _svc, _hc, pulls = _components(request)
     node_id = body.node_id or _default_node_id()
     client = _build_client()
-    progress = await pulls.start(node_id=node_id, external_model_id=body.model, client=client)
+    progress = await pulls.start(
+        node_id=node_id, external_model_id=body.model, client=client
+    )
     return {
         "node_id": progress.node_id,
         "external_model_id": progress.external_model_id,
@@ -328,7 +341,7 @@ async def pull_model(
 async def pull_status(
     external_model_id: str,
     request: Request,
-    node_id: Optional[str] = None,
+    node_id: str | None = None,
     _key: str = Depends(require_api_key),
 ):
     _repo, _svc, _hc, pulls = _components(request)
@@ -366,28 +379,37 @@ async def cancel_pull(
 async def create_variant(body: VariantRequest, _key: str = Depends(require_api_key)):
     """Make ``name`` from the installed ``source`` with its context window set,
     the same as a Modelfile with ``FROM source`` and ``PARAMETER num_ctx``."""
-    ok, error = await _build_client().create_variant(body.name, body.source, {"num_ctx": body.num_ctx})
+    ok, error = await _build_client().create_variant(
+        body.name, body.source, {"num_ctx": body.num_ctx}
+    )
     if not ok:
         raise HTTPException(502, f"The runtime could not create {body.name}: {error}")
-    return {"ok": True, "name": body.name, "source": body.source, "num_ctx": body.num_ctx}
+    return {
+        "ok": True,
+        "name": body.name,
+        "source": body.source,
+        "num_ctx": body.num_ctx,
+    }
 
 
 @router.get("/models/pulls/active")
 async def active_pulls(request: Request, _key: str = Depends(require_api_key)):
     _repo, _svc, _hc, pulls = _components(request)
     rows = pulls.list_active()
-    return {"pulls": [
-        {
-            "node_id": p.node_id,
-            "external_model_id": p.external_model_id,
-            "status": p.status,
-            "total_bytes": p.total_bytes,
-            "completed_bytes": p.completed_bytes,
-            "progress_pct": p.progress_pct,
-            "detail": p.detail,
-        }
-        for p in rows
-    ]}
+    return {
+        "pulls": [
+            {
+                "node_id": p.node_id,
+                "external_model_id": p.external_model_id,
+                "status": p.status,
+                "total_bytes": p.total_bytes,
+                "completed_bytes": p.completed_bytes,
+                "progress_pct": p.progress_pct,
+                "detail": p.detail,
+            }
+            for p in rows
+        ]
+    }
 
 
 # ── Heartbeat-ready manifest for cloud Admin ────────────────
@@ -396,7 +418,7 @@ async def active_pulls(request: Request, _key: str = Depends(require_api_key)):
 @router.get("/cloud/manifest")
 async def cloud_manifest(
     request: Request,
-    node_id: Optional[str] = None,
+    node_id: str | None = None,
     _key: str = Depends(require_api_key),
 ):
     """

@@ -19,7 +19,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import re
-from typing import Any, Optional
+from typing import Any
 
 from ollabridge.addons.local_catalog.schemas import (
     LocalModelRow,
@@ -35,22 +35,39 @@ logger = logging.getLogger(__name__)
 
 # Families with strong tool-call support. Conservative — only well-known cases.
 _TOOL_FAMILIES = {
-    "llama", "llama3", "llama3.1", "llama3.2", "llama3.3",
-    "qwen", "qwen2", "qwen2.5", "qwen3",
-    "mistral", "mixtral",
-    "command-r", "command-r-plus",
+    "llama",
+    "llama3",
+    "llama3.1",
+    "llama3.2",
+    "llama3.3",
+    "qwen",
+    "qwen2",
+    "qwen2.5",
+    "qwen3",
+    "mistral",
+    "mixtral",
+    "command-r",
+    "command-r-plus",
     "firefunction",
 }
 
 # Families typically used for embeddings (won't take a chat call gracefully).
 _EMBEDDING_FAMILIES = {
-    "nomic-embed-text", "mxbai-embed-large", "snowflake-arctic-embed", "bge",
+    "nomic-embed-text",
+    "mxbai-embed-large",
+    "snowflake-arctic-embed",
+    "bge",
     "all-minilm",
 }
 
 # Vision-capable families (multimodal chat).
 _VISION_FAMILIES = {
-    "llava", "bakllava", "minicpm-v", "moondream", "llama3.2-vision", "qwen-vl",
+    "llava",
+    "bakllava",
+    "minicpm-v",
+    "moondream",
+    "llama3.2-vision",
+    "qwen-vl",
 }
 
 # Param-size suffixes we recognise (``:7b``, ``-7b-instruct``, ``-q4_K_M``).
@@ -69,7 +86,7 @@ def normalize(
     tags: list[dict[str, Any]],
     *,
     runtime: LocalRuntime = LocalRuntime.OLLAMA,
-    show_details: Optional[dict[str, dict[str, Any]]] = None,
+    show_details: dict[str, dict[str, Any]] | None = None,
 ) -> list[LocalModelRow]:
     """
     Convert a runtime listing into ``LocalModelRow`` objects.
@@ -103,22 +120,24 @@ def normalize(
         context_window = _context_window(merged_details, show)
         capabilities = _capabilities(family, merged_details, show)
 
-        rows.append(LocalModelRow(
-            node_id=node_id,
-            runtime=runtime,
-            external_model_id=name,
-            router_model_id=f"{node_id}:{name}",
-            display_name=_display_name(name, family, param_label),
-            family=family,
-            parameter_size=param_label,
-            parameter_count=param_count,
-            quantization=quantization,
-            context_window=context_window,
-            disk_size_bytes=_int(entry.get("size")),
-            modified_at=_parse_time(entry.get("modified_at")),
-            capabilities=capabilities,
-            raw={"tag": _slim_tag(entry), "show": _slim_show(show)},
-        ))
+        rows.append(
+            LocalModelRow(
+                node_id=node_id,
+                runtime=runtime,
+                external_model_id=name,
+                router_model_id=f"{node_id}:{name}",
+                display_name=_display_name(name, family, param_label),
+                family=family,
+                parameter_size=param_label,
+                parameter_count=param_count,
+                quantization=quantization,
+                context_window=context_window,
+                disk_size_bytes=_int(entry.get("size")),
+                modified_at=_parse_time(entry.get("modified_at")),
+                capabilities=capabilities,
+                raw={"tag": _slim_tag(entry), "show": _slim_show(show)},
+            )
+        )
 
     logger.debug("local parser normalised %d rows for node=%s", len(rows), node_id)
     return rows
@@ -127,7 +146,7 @@ def normalize(
 # ── Field extractors ────────────────────────────────────────
 
 
-def _family(name: str, details: dict[str, Any]) -> Optional[str]:
+def _family(name: str, details: dict[str, Any]) -> str | None:
     fam = details.get("family") or details.get("families")
     if isinstance(fam, list) and fam:
         fam = fam[0]
@@ -140,30 +159,34 @@ def _family(name: str, details: dict[str, Any]) -> Optional[str]:
     return head or None
 
 
-def _param_size(name: str, details: dict[str, Any]) -> tuple[Optional[str], Optional[int]]:
+def _param_size(name: str, details: dict[str, Any]) -> tuple[str | None, int | None]:
     raw = details.get("parameter_size") or details.get("parameters")
     if isinstance(raw, str):
         m = _PARAM_RE.search(raw)
         if m:
-            return m.group(0).lstrip("-:_").lower(), _to_millions(float(m.group(1)), m.group(2))
+            return m.group(0).lstrip("-:_").lower(), _to_millions(
+                float(m.group(1)), m.group(2)
+            )
 
     # Fallback: scan the tag name itself.
     m = _PARAM_RE.search(name)
     if m:
-        return m.group(0).lstrip("-:_").lower(), _to_millions(float(m.group(1)), m.group(2))
+        return m.group(0).lstrip("-:_").lower(), _to_millions(
+            float(m.group(1)), m.group(2)
+        )
     return None, None
 
 
 def _to_millions(value: float, unit: str) -> int:
     unit = unit.lower()
     if unit == "b":
-        return int(round(value * 1000))    # billions → millions
+        return round(value * 1000)  # billions → millions
     if unit == "m":
-        return int(round(value))
-    return int(round(value))
+        return round(value)
+    return round(value)
 
 
-def _quant(name: str, details: dict[str, Any]) -> Optional[str]:
+def _quant(name: str, details: dict[str, Any]) -> str | None:
     q = details.get("quantization_level") or details.get("quantization")
     if isinstance(q, str) and q:
         return q
@@ -171,7 +194,7 @@ def _quant(name: str, details: dict[str, Any]) -> Optional[str]:
     return m.group(1).lower() if m else None
 
 
-def _context_window(details: dict[str, Any], show: dict[str, Any]) -> Optional[int]:
+def _context_window(details: dict[str, Any], show: dict[str, Any]) -> int | None:
     """Look in a few common places for context length."""
     # /api/show returns ``parameters`` as a free-form string sometimes.
     params = show.get("parameters")
@@ -183,13 +206,23 @@ def _context_window(details: dict[str, Any], show: dict[str, Any]) -> Optional[i
 
 
 def _capabilities(
-    family: Optional[str], details: dict[str, Any], show: dict[str, Any],
+    family: str | None,
+    details: dict[str, Any],
+    show: dict[str, Any],
 ) -> ModelCapabilities:
     fam = (family or "").lower()
     is_embed = fam in _EMBEDDING_FAMILIES or "embed" in fam
-    is_vision = fam in _VISION_FAMILIES or _bool_marker(details, "vision") or _bool_marker(show, "vision")
+    is_vision = (
+        fam in _VISION_FAMILIES
+        or _bool_marker(details, "vision")
+        or _bool_marker(show, "vision")
+    )
     # Tool support: trust ``/api/show`` template hints when available.
-    tmpl = (show.get("template") or "").lower() if isinstance(show.get("template"), str) else ""
+    tmpl = (
+        (show.get("template") or "").lower()
+        if isinstance(show.get("template"), str)
+        else ""
+    )
     has_tools_template = "tool" in tmpl or "function" in tmpl
     supports_tools = fam in _TOOL_FAMILIES or has_tools_template
 
@@ -198,7 +231,7 @@ def _capabilities(
         supports_embeddings=is_embed,
         supports_tools=supports_tools and not is_embed,
         supports_vision=is_vision,
-        supports_structured_output=False,   # not yet exposed by Ollama
+        supports_structured_output=False,  # not yet exposed by Ollama
         supports_streaming=not is_embed,
     )
 
@@ -208,7 +241,7 @@ def _bool_marker(d: dict[str, Any], key: str) -> bool:
     return bool(v) if isinstance(v, bool) else False
 
 
-def _display_name(name: str, family: Optional[str], param: Optional[str]) -> str:
+def _display_name(name: str, family: str | None, param: str | None) -> str:
     pieces = []
     if family:
         pieces.append(family.capitalize())
@@ -219,7 +252,7 @@ def _display_name(name: str, family: Optional[str], param: Optional[str]) -> str
     return " ".join(pieces)
 
 
-def _int(value: Any) -> Optional[int]:
+def _int(value: Any) -> int | None:
     try:
         i = int(value)
         return i if i > 0 else None
@@ -227,7 +260,7 @@ def _int(value: Any) -> Optional[int]:
         return None
 
 
-def _parse_time(value: Any) -> Optional[dt.datetime]:
+def _parse_time(value: Any) -> dt.datetime | None:
     if not isinstance(value, str):
         return None
     # Ollama returns ISO-8601 with nanoseconds; trim to microseconds.

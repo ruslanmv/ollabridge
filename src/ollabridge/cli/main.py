@@ -2,20 +2,30 @@ from __future__ import annotations
 
 import logging
 import os
+import secrets
 import socket
+import subprocess
+import webbrowser
 from pathlib import Path
-from typing import List, Optional
 
 import httpx
-import secrets
 import typer
 import uvicorn
 from rich.console import Console
 from rich.panel import Panel
 
+from ollabridge.cli.cloud_login import login as _login_command
+from ollabridge.cli.cloud_login import logout as _logout_command
+from ollabridge.cli.diagnose import diagnose_app
+from ollabridge.cli.doctor import doctor_app
+from ollabridge.cli.policies import policies_app, route_app
+from ollabridge.cli.providers import providers_app
+from ollabridge.cli.sync import sync_app
+from ollabridge.cli.traces import traces_app
+from ollabridge.cli.usage import usage_app
 from ollabridge.core.enrollment import create_join_token
+from ollabridge.core.logsetup import FORMATS as LOG_FORMATS
 from ollabridge.core.logsetup import (
-    FORMATS as LOG_FORMATS,
     configure_logging,
     export_to_environ,
     log_session_header,
@@ -31,16 +41,6 @@ from ollabridge.utils.installer import (
 )
 from ollabridge.utils.tunnel import start_tunnel
 
-from ollabridge.cli.cloud_login import login as _login_command
-from ollabridge.cli.cloud_login import logout as _logout_command
-from ollabridge.cli.diagnose import diagnose_app
-from ollabridge.cli.doctor import doctor_app
-from ollabridge.cli.policies import policies_app, route_app
-from ollabridge.cli.providers import providers_app
-from ollabridge.cli.sync import sync_app
-from ollabridge.cli.usage import usage_app
-from ollabridge.cli.traces import traces_app
-
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 console = Console()
 log = logging.getLogger("ollabridge.cli")
@@ -55,7 +55,6 @@ app.add_typer(traces_app, name="traces")
 app.add_typer(usage_app, name="usage")
 app.command("login")(_login_command)
 app.command("logout")(_logout_command)
-
 
 
 def apply_bind_port(port: int) -> None:
@@ -81,7 +80,7 @@ def _get_lan_ip() -> str | None:
         ip = s.getsockname()[0]
         s.close()
         return ip
-    except Exception:
+    except OSError:
         return None
 
 
@@ -128,7 +127,6 @@ def _open_browser_when_ready(url: str, health_url: str, timeout: float = 30.0) -
 
     import threading
     import time
-    import webbrowser
 
     def _worker() -> None:
         deadline = time.time() + timeout
@@ -136,14 +134,14 @@ def _open_browser_when_ready(url: str, health_url: str, timeout: float = 30.0) -
             try:
                 if httpx.get(health_url, timeout=2).status_code == 200:
                     break
-            except Exception:
+            except (httpx.HTTPError, OSError, ValueError):
                 pass
             time.sleep(0.5)
         else:
             return  # server never came up; stay quiet
         try:
             webbrowser.open(url)
-        except Exception:
+        except (webbrowser.Error, OSError):
             pass
 
     threading.Thread(
@@ -297,6 +295,14 @@ Diagnostics:  ollabridge doctor[/dim]
     )
 
 
+_LOG_LEVEL_OPTION = typer.Option(
+    None,
+    "--log-level",
+    help="Log level (debug, info, warning, error), or component=level for one "
+    "component (catalog=debug). Repeatable. Default: OLLABRIDGE_LOG_LEVEL, else info.",
+)
+
+
 @app.command()
 def start(
     host: str = typer.Option(
@@ -320,12 +326,7 @@ def start(
     reload: bool = typer.Option(
         False, "--reload", help="Auto-reload on code changes (dev mode)"
     ),
-    log_level: Optional[List[str]] = typer.Option(
-        None,
-        "--log-level",
-        help="Log level (debug, info, warning, error), or component=level for one "
-        "component (catalog=debug). Repeatable. Default: OLLABRIDGE_LOG_LEVEL, else info.",
-    ),
+    log_level: list[str] | None = _LOG_LEVEL_OPTION,
     log_format: str = typer.Option(
         "",
         "--log-format",
@@ -428,7 +429,9 @@ def start(
         # 3) Ensure model exists
         ensure_model(model)
     else:
-        log.info("Ollama setup skipped (--no-setup); configure backends from the dashboard")
+        log.info(
+            "Ollama setup skipped (--no-setup); configure backends from the dashboard"
+        )
         # When --no-setup, don't auto-register local Ollama unless the user
         # has already saved settings from the UI (runtime_settings.json exists).
         from ollabridge.core.runtime_settings import has_saved_settings
@@ -482,7 +485,7 @@ def start(
             # Pass the code to the app via env var so create_app()'s
             # PairingManager can recognise it (uvicorn reimports the module).
             os.environ["_OLLABRIDGE_INITIAL_PAIRING_CODE"] = pc.code
-        except (ImportError, Exception):
+        except (ImportError, OSError, ValueError, RuntimeError):
             # Fallback: use the generated key as the pairing code
             pairing_code = key
 
@@ -495,7 +498,13 @@ def start(
         console.print("[green]🌍 Opening tunnel to public internet...[/green]")
         try:
             public_url = start_tunnel(port)
-        except Exception as e:
+        except (
+            ImportError,
+            OSError,
+            RuntimeError,
+            ValueError,
+            subprocess.SubprocessError,
+        ) as e:
             console.print(f"[red]Public link failed:[/red] {e}")
             console.print(
                 "[yellow]Tip:[/yellow] For production, use a managed edge or private overlay."
@@ -624,7 +633,15 @@ def models(
             f"[red]HTTP Error {e.response.status_code}:[/red] {e.response.text}"
         )
         raise typer.Exit(1)
-    except Exception as e:
+    except (
+        httpx.HTTPError,
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        RuntimeError,
+    ) as e:
         console.print(f"[red]Error:[/red] {e}")
         raise typer.Exit(1)
 
@@ -660,7 +677,15 @@ def test_chat(
             f"[red]HTTP Error {e.response.status_code}:[/red] {e.response.text}"
         )
         raise typer.Exit(1)
-    except Exception as e:
+    except (
+        httpx.HTTPError,
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        RuntimeError,
+    ) as e:
         console.print(f"[red]Error:[/red] {e}")
         raise typer.Exit(1)
 
