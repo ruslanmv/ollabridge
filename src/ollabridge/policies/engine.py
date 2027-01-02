@@ -246,7 +246,7 @@ def gather_route_context() -> RouteContext:
     ctx = RouteContext()
     try:
         ctx.local_device_name = socket.gethostname() or "this device"
-    except Exception:
+    except OSError:
         pass
 
     # Local models straight from Ollama (no auth, no prompt sent).
@@ -256,7 +256,15 @@ def gather_route_context() -> RouteContext:
             ctx.local_models = [
                 m.get("name", "") for m in r.json().get("models", []) if m.get("name")
             ]
-    except Exception:
+    except (
+        httpx.HTTPError,
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        RuntimeError,
+    ):
         pass
 
     # Configured providers: encrypted secret store + env vars.
@@ -264,7 +272,7 @@ def gather_route_context() -> RouteContext:
         from ollabridge.providers_meta import configured_provider_names
 
         ctx.configured_providers = configured_provider_names()
-    except Exception:
+    except (ImportError, OSError, ValueError, TypeError, RuntimeError):
         pass
 
     ctx.cloud_paired = load_cloud_device_credentials() is not None
@@ -323,12 +331,13 @@ def explain_route(
             for f in pol.route.deny
         ):
             return True
-        if pol.route.allow and not any(
-            f.matches(target_type=target_type, provider=provider)
-            for f in pol.route.allow
-        ):
-            return True
-        return False
+        return bool(
+            pol.route.allow
+            and not any(
+                f.matches(target_type=target_type, provider=provider)
+                for f in pol.route.allow
+            )
+        )
 
     candidates = pol.route.prefer or [PreferenceTarget(provider="local")]
     remaining: list[str] = []

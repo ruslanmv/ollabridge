@@ -8,11 +8,12 @@ emotional base) from HomePilot and relay it to downstream clients like the
 The bridge only reads from HomePilot — it never writes or modifies any
 persona state.
 """
+
 from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
 import httpx
 
@@ -59,11 +60,13 @@ class PersonaContext:
     # --- Phase 7: VR-safe bootstrap metadata ---
     display_name: str = ""
     short_bio: str = ""
-    voice_hints: str = ""               # e.g. "female,warm,English"
-    supported_directives: list[str] = field(default_factory=list)  # e.g. ["emotion","pose"]
-    default_avatar_mood: str = ""       # e.g. "happy", "calm"
-    image_support: bool = False         # persona has images available
-    default_appearance_url: str = ""    # preview image URL
+    voice_hints: str = ""  # e.g. "female,warm,English"
+    supported_directives: list[str] = field(
+        default_factory=list
+    )  # e.g. ["emotion","pose"]
+    default_avatar_mood: str = ""  # e.g. "happy", "calm"
+    image_support: bool = False  # persona has images available
+    default_appearance_url: str = ""  # preview image URL
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
@@ -112,6 +115,7 @@ class PersonaContext:
 # Cache — avoids hitting HomePilot on every single chat request
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class _CacheEntry:
     context: PersonaContext
@@ -145,7 +149,7 @@ class MemoryBridge:
         base: str,
         model: str,
         api_key: str = "",
-        project_id: Optional[str] = None,
+        project_id: str | None = None,
     ) -> PersonaContext:
         """Return lightweight persona context for *model*.
 
@@ -172,7 +176,15 @@ class MemoryBridge:
                 api_key=api_key,
                 project_id=project_id,
             )
-        except Exception:
+        except (
+            httpx.HTTPError,
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            RuntimeError,
+        ):
             # Never let a memory-bridge failure block chat.
             ctx = PersonaContext(persona_id=model)
 
@@ -185,7 +197,8 @@ class MemoryBridge:
             self._cache.clear()
             return
         keys = [
-            k for k in self._cache
+            k
+            for k in self._cache
             if (not model or model in k) and (not base or base in k)
         ]
         for k in keys:
@@ -206,14 +219,14 @@ class MemoryBridge:
         base: str,
         model: str,
         api_key: str,
-        project_id: Optional[str],
+        project_id: str | None,
     ) -> PersonaContext:
         """Fetch personality definition + long-term memory from HomePilot."""
         base = base.rstrip("/")
         headers = self._headers(api_key)
 
         # ---- Resolve IDs from model string ----
-        personality_id: Optional[str] = None
+        personality_id: str | None = None
         pid = project_id
 
         if model.startswith("persona:"):
@@ -231,7 +244,15 @@ class MemoryBridge:
                 )
                 if resp.status_code == 200:
                     agent_data = resp.json()
-            except Exception:
+            except (
+                httpx.HTTPError,
+                OSError,
+                ValueError,
+                TypeError,
+                KeyError,
+                AttributeError,
+                RuntimeError,
+            ):
                 pass
 
         # ---- 2. Fetch long-term memory (facts + preferences) ----
@@ -253,7 +274,15 @@ class MemoryBridge:
                             val = mem.get("value", "")
                             if key and val:
                                 target[key] = val
-                except Exception:
+                except (
+                    httpx.HTTPError,
+                    OSError,
+                    ValueError,
+                    TypeError,
+                    KeyError,
+                    AttributeError,
+                    RuntimeError,
+                ):
                     pass
 
         # ---- Build context ----

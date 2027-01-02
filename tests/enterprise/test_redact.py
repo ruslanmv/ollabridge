@@ -73,3 +73,12 @@ def test_logging_filter_scrubs_records(caplog):
         logger.info("token is sk-ant-secret123456789")
     assert "secret123456789" not in caplog.text
     assert "[REDACTED]" in caplog.text
+
+
+def test_logging_filter_drops_unformattable_records():
+    class MalformedMessage:
+        def __str__(self):
+            raise ValueError("unformattable")
+
+    record = logging.makeLogRecord({"msg": MalformedMessage()})
+    assert RedactionFilter().filter(record) is False

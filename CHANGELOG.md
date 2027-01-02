@@ -5,6 +5,7 @@ All notable user-visible changes to OllaBridge. Versions follow [Semantic Versio
 ## [Unreleased]
 
 ### Added
+- Optional bound chat execution and `route explain --binding` for explicitly approved local or hosted targets. Attempt receipts exclude message content.
 - **"Also connect on Cloud" on the Hugging Face source card.** When this gateway is paired with an OllaBridge Cloud that offers a personal Hugging Face connection, the card shows whether Hugging Face is connected there and opens the Cloud's page to connect, reconnect or manage it. The Cloud asks you to sign in to Hugging Face separately; the key saved on this PC is never sent. Nothing shows when the gateway is not paired or the Cloud does not have the feature. New admin route: `GET /admin/cloud/huggingface`. See [docs/CLOUD.md](docs/CLOUD.md#hugging-face-also-connect-on-cloud).
 - **README refreshed.** The dashboard screenshots are retaken from the current UI, the Usage page has its own section, and a table pointed at an image that was never added is fixed. `scripts/capture_screenshots.py` follows the current sidebar.
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Dict, Optional
+from typing import Any
 
 from ollabridge.core.settings import settings
 
@@ -25,12 +25,14 @@ def _valid(code: str, rate: float) -> None:
     if not _CODE.match(code):
         raise ValueError("currency must be a 3-letter ISO 4217 code, e.g. EUR")
     if not (0 < rate < 1_000_000):
-        raise ValueError("rate must be a positive number: units of the currency per 1 USD")
+        raise ValueError(
+            "rate must be a positive number: units of the currency per 1 USD"
+        )
     if code == "USD" and rate != 1:
         raise ValueError("USD is the ledger currency; its rate is always 1")
 
 
-def get_display_currency(store: Optional[UsageStore] = None) -> Dict[str, Any]:
+def get_display_currency(store: UsageStore | None = None) -> dict[str, Any]:
     """``{"code", "usd_rate", "source"}`` — a saved choice wins over the env."""
     store = store or get_usage_store()
     saved = store.get_setting(_KEY)
@@ -42,15 +44,23 @@ def get_display_currency(store: Optional[UsageStore] = None) -> Dict[str, Any]:
             return {"code": code, "usd_rate": rate, "source": "saved"}
         except (ValueError, KeyError, TypeError):
             pass
-    code, rate = settings.USAGE_DISPLAY_CURRENCY.upper(), float(settings.USAGE_DISPLAY_RATE)
+    code, rate = settings.USAGE_DISPLAY_CURRENCY.upper(), float(
+        settings.USAGE_DISPLAY_RATE
+    )
     try:
         _valid(code, rate)
     except ValueError:
         return {"code": "USD", "usd_rate": 1.0, "source": "default"}
-    return {"code": code, "usd_rate": rate, "source": "default" if code == "USD" else "environment"}
+    return {
+        "code": code,
+        "usd_rate": rate,
+        "source": "default" if code == "USD" else "environment",
+    }
 
 
-def set_display_currency(code: str, usd_rate: Optional[float], store: Optional[UsageStore] = None) -> Dict[str, Any]:
+def set_display_currency(
+    code: str, usd_rate: float | None, store: UsageStore | None = None
+) -> dict[str, Any]:
     """Save the display currency. ``usd_rate`` = units of ``code`` per 1 USD."""
     store = store or get_usage_store()
     code = code.strip().upper()
@@ -63,7 +73,7 @@ def set_display_currency(code: str, usd_rate: Optional[float], store: Optional[U
     return get_display_currency(store)
 
 
-def format_money(micro_usd: Optional[int], currency: Dict[str, Any]) -> str:
+def format_money(micro_usd: int | None, currency: dict[str, Any]) -> str:
     """Micro-USD as a figure in the display currency (for the CLI)."""
     if micro_usd is None:
         return "—"

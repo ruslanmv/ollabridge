@@ -22,7 +22,10 @@ from __future__ import annotations
 import re
 from typing import Any
 
-_DATA_URI = re.compile(r"^data:(?P<mime>[\w.+-]+/[\w.+-]+)?(?P<params>(;[\w-]+=[^;,]*)*)(?P<b64>;base64)?,(?P<data>.*)$", re.S)
+_DATA_URI = re.compile(
+    r"^data:(?P<mime>[\w.+-]+/[\w.+-]+)?(?P<params>(;[\w-]+=[^;,]*)*)(?P<b64>;base64)?,(?P<data>.*)$",
+    re.DOTALL,
+)
 
 
 def text_of(content: Any) -> str:
@@ -46,7 +49,10 @@ def image_urls(content: Any) -> list[str]:
         return []
     urls: list[str] = []
     for block in content:
-        if not isinstance(block, dict) or block.get("type") not in ("image_url", "input_image"):
+        if not isinstance(block, dict) or block.get("type") not in (
+            "image_url",
+            "input_image",
+        ):
             continue
         ref = block.get("image_url")
         url = ref.get("url") if isinstance(ref, dict) else ref
@@ -119,7 +125,9 @@ def with_images(content: Any, images: Any) -> Any:
         parts.append({"type": "text", "text": str(content)})
     for b64 in pictures:
         b64 = b64.strip()
-        url = b64 if b64.startswith("data:") else f"data:{_guess_mime(b64)};base64,{b64}"
+        url = (
+            b64 if b64.startswith("data:") else f"data:{_guess_mime(b64)};base64,{b64}"
+        )
         parts.append({"type": "image_url", "image_url": {"url": url}})
     return parts
 

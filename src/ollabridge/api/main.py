@@ -12,26 +12,27 @@ from collections import deque
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+from starlette.requests import ClientDisconnect
+
+from ollabridge.addons.providers.errors import ProviderError
+
+if TYPE_CHECKING:
+    from ollabridge.connectors.memory_bridge import MemoryBridge
 
 import httpx
-from fastapi import FastAPI, Depends, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, model_validator
 
-from ollabridge.core.settings import settings
-from ollabridge.core.security import (
-    is_admin_principal,
-    require_api_key,
-    set_pairing_manager,
-)
-from ollabridge.core.enrollment import create_join_token
-from ollabridge.core import runtime_settings as rts
-from ollabridge.db.database import init_db, session
-from ollabridge.db.models import RequestLog
-from ollabridge.api.state import build_state
 from ollabridge.api.relay import RelayHub, build_relay_router
+from ollabridge.api.state import build_state
+from ollabridge.core import message_content
+from ollabridge.core import runtime_settings as rts
+from ollabridge.core.connectivity import NETWORK as network_state
+from ollabridge.core.enrollment import create_join_token
 from ollabridge.core.logsetup import (
     ensure_logging_configured,
     format_duration,
@@ -40,15 +41,23 @@ from ollabridge.core.logsetup import (
     log_session_header,
 )
 from ollabridge.core.logsetup.request_facts import note as note_request
-from ollabridge.core.connectivity import NETWORK as network_state
 from ollabridge.core.reachability import OLLAMA as ollama_reachability
 from ollabridge.core.registry import RuntimeNodeState
-from ollabridge.core import message_content
+from ollabridge.core.security import (
+    is_admin_principal,
+    require_api_key,
+    set_pairing_manager,
+)
+from ollabridge.core.settings import settings
+from ollabridge.db.database import init_db, session
+from ollabridge.db.models import RequestLog
 
 log = logging.getLogger("ollabridge")
 
 
-def _log_request(request: Request, *, model: str | None, latency_ms: int, ok: bool) -> None:
+def _log_request(
+    request: Request, *, model: str | None, latency_ms: int, ok: bool
+) -> None:
     """Persist one ``RequestLog`` row. Best-effort: telemetry must never fail
     the request it describes. A broken database (schema drift, a read-only
     file, a library that rejects the timestamp) is logged and otherwise
@@ -70,9 +79,13 @@ def _log_request(request: Request, *, model: str | None, latency_ms: int, ok: bo
         log.warning("request log write failed (%s): %s", type(exc).__name__, exc)
 
 
-async def _log_request_async(request: Request, *, model: str | None, latency_ms: int, ok: bool) -> None:
+async def _log_request_async(
+    request: Request, *, model: str | None, latency_ms: int, ok: bool
+) -> None:
     """``_log_request`` in a worker thread, so the event loop never waits on the database."""
-    await asyncio.to_thread(_log_request, request, model=model, latency_ms=latency_ms, ok=ok)
+    await asyncio.to_thread(
+        _log_request, request, model=model, latency_ms=latency_ms, ok=ok
+    )
 
 
 def _upstream_http_error(exc: Exception) -> HTTPException:
@@ -116,7 +129,11 @@ def _error_category(exc: BaseException) -> str:
     ``rate_limited``…), else the exception type."""
     detail = getattr(exc, "detail", None)
     if isinstance(detail, dict):
-        code = (detail.get("error") or {}).get("code") if isinstance(detail.get("error"), dict) else None
+        code = (
+            (detail.get("error") or {}).get("code")
+            if isinstance(detail.get("error"), dict)
+            else None
+        )
         if code:
             return str(code)
     return type(exc).__name__
@@ -158,7 +175,7 @@ class ChatMessage(BaseModel):
     images: list[str] | None = None
 
     @model_validator(mode="after")
-    def _fold_images(self) -> "ChatMessage":
+    def _fold_images(self) -> ChatMessage:
         if self.images:
             self.content = message_content.with_images(self.content, self.images)
             self.images = None
@@ -184,7 +201,7 @@ class ChatReq(BaseModel):
     stream: bool | None = None
 
     @model_validator(mode="after")
-    def _fold_max_completion_tokens(self) -> "ChatReq":
+    def _fold_max_completion_tokens(self) -> ChatReq:
         # Both sent: the newer field wins, as in OpenAI's API and vLLM.
         if self.max_completion_tokens is not None:
             self.max_tokens = self.max_completion_tokens
@@ -205,20 +222,39 @@ def _sse_chunks(result: dict[str, Any]) -> list[str]:
     """
     choice = (result.get("choices") or [{}])[0]
     message = choice.get("message") or {}
-    base = {"id": result.get("id", "ollabridge-chat"), "object": "chat.completion.chunk",
-            "created": result.get("created", int(time.time())), "model": result.get("model", "")}
+    base = {
+        "id": result.get("id", "ollabridge-chat"),
+        "object": "chat.completion.chunk",
+        "created": result.get("created", int(time.time())),
+        "model": result.get("model", ""),
+    }
     delta: dict[str, Any] = {"role": "assistant"}
     if message.get("content"):
         delta["content"] = message["content"]
     if message.get("tool_calls"):
-        delta["tool_calls"] = [{"index": i, **tc} for i, tc in enumerate(message["tool_calls"])]
-    first = {**base, **{k: v for k, v in result.items() if k.startswith("x_")},
-             "choices": [{"index": 0, "delta": delta, "finish_reason": None}]}
-    last = {**base, "choices": [{"index": 0, "delta": {},
-                                 "finish_reason": choice.get("finish_reason") or "stop"}]}
-    return [f"data: {json.dumps(first, ensure_ascii=False)}\n\n",
-            f"data: {json.dumps(last, ensure_ascii=False)}\n\n",
-            "data: [DONE]\n\n"]
+        delta["tool_calls"] = [
+            {"index": i, **tc} for i, tc in enumerate(message["tool_calls"])
+        ]
+    first = {
+        **base,
+        **{k: v for k, v in result.items() if k.startswith("x_")},
+        "choices": [{"index": 0, "delta": delta, "finish_reason": None}],
+    }
+    last = {
+        **base,
+        "choices": [
+            {
+                "index": 0,
+                "delta": {},
+                "finish_reason": choice.get("finish_reason") or "stop",
+            }
+        ],
+    }
+    return [
+        f"data: {json.dumps(first, ensure_ascii=False)}\n\n",
+        f"data: {json.dumps(last, ensure_ascii=False)}\n\n",
+        "data: [DONE]\n\n",
+    ]
 
 
 def _content_to_text(content: str | list[dict[str, Any]] | None) -> str:
@@ -240,7 +276,10 @@ def _message_to_wire(m: ChatMessage) -> dict[str, Any]:
     so existing traffic is unaffected. A message that carries images keeps
     its content parts, so a vision model upstream actually receives them.
     """
-    wire: dict[str, Any] = {"role": m.role, "content": message_content.openai_content(m.content)}
+    wire: dict[str, Any] = {
+        "role": m.role,
+        "content": message_content.openai_content(m.content),
+    }
     if m.tool_calls:
         wire["tool_calls"] = m.tool_calls
     if m.tool_call_id:
@@ -316,20 +355,34 @@ def _local_ollama_failure(exc: Exception, model: str) -> dict[str, Any] | None:
         reason = (getattr(response, "text", "") or "").strip()
     lowered = reason.lower()
     if status == 400 and ("tool" in lowered or "function" in lowered):
-        return {"status": 400, "error": {
-            "message": f"{model} does not support tools on local Ollama ({reason or 'HTTP 400'}).",
-            "type": "invalid_request_error", "param": "tools", "code": "tools_unsupported",
-        }}
+        return {
+            "status": 400,
+            "error": {
+                "message": f"{model} does not support tools on local Ollama ({reason or 'HTTP 400'}).",
+                "type": "invalid_request_error",
+                "param": "tools",
+                "code": "tools_unsupported",
+            },
+        }
     if status == 404:
-        return {"status": 404, "error": {
-            "message": f"{model} is not installed in local Ollama ({reason or 'HTTP 404'}).",
-            "type": "invalid_request_error", "param": "model", "code": "model_not_found",
-        }}
+        return {
+            "status": 404,
+            "error": {
+                "message": f"{model} is not installed in local Ollama ({reason or 'HTTP 404'}).",
+                "type": "invalid_request_error",
+                "param": "model",
+                "code": "model_not_found",
+            },
+        }
     if isinstance(status, int) and 400 <= status < 500:
-        return {"status": status, "error": {
-            "message": f"Local Ollama rejected the request for {model}: {reason or f'HTTP {status}'}",
-            "type": "invalid_request_error", "code": "local_bad_request",
-        }}
+        return {
+            "status": status,
+            "error": {
+                "message": f"Local Ollama rejected the request for {model}: {reason or f'HTTP {status}'}",
+                "type": "invalid_request_error",
+                "code": "local_bad_request",
+            },
+        }
     return None
 
 
@@ -343,7 +396,9 @@ def _upstream_reason(text: str) -> str:
     return (text or "").split("Last error:")[-1].strip()[:160]
 
 
-def _provider_failure(exc: Exception, model: str, *, has_tools: bool) -> dict[str, Any] | None:
+def _provider_failure(
+    exc: Exception, model: str, *, has_tools: bool
+) -> dict[str, Any] | None:
     """What to tell the client about a provider failure, as an OpenAI-style error
     (``status``, ``code``, ``message``), or ``None`` for an error this code does not know.
 
@@ -360,9 +415,13 @@ def _provider_failure(exc: Exception, model: str, *, has_tools: bool) -> dict[st
             ProviderTimeout,
             ProviderUnavailable,
         )
-    except Exception:  # pragma: no cover - the addon is optional
+    except ImportError:  # pragma: no cover - the addon is optional
         return None
-    network_exc = exc if isinstance(exc, ProviderNetworkError) else getattr(exc, "last_error", None)
+    network_exc = (
+        exc
+        if isinstance(exc, ProviderNetworkError)
+        else getattr(exc, "last_error", None)
+    )
     if isinstance(network_exc, ProviderNetworkError):
         # This machine's network, not the provider (core/connectivity.py). 503 with a
         # Retry-After: OpenAI-style clients retry it on their own once it is back.
@@ -402,7 +461,11 @@ def _provider_failure(exc: Exception, model: str, *, has_tools: bool) -> dict[st
                 "message": f"{model}'s provider is rate limiting requests right now ({_upstream_reason(str(exc))}). Try again in a moment.",
             }
         else:
-            return {"status": 502, "code": "provider_error", "message": f"{model}'s provider failed: {exc}"}
+            return {
+                "status": 502,
+                "code": "provider_error",
+                "message": f"{model}'s provider failed: {exc}",
+            }
     text = str(exc)
     lowered = text.lower()
     status = getattr(exc, "upstream_status", None)
@@ -416,14 +479,22 @@ def _provider_failure(exc: Exception, model: str, *, has_tools: bool) -> dict[st
         # How long to back off: the provider's Retry-After, or the cooldown /
         # queue estimate from OllaBridge's own limits (addons/providers/pacing).
         retry_after = getattr(exc, "retry_after", None)
-        when = f"Try again in {math.ceil(retry_after)}s." if retry_after else "Try again in a moment."
+        when = (
+            f"Try again in {math.ceil(retry_after)}s."
+            if retry_after
+            else "Try again in a moment."
+        )
         return {
             "status": 429,
             "code": "rate_limited",
             "message": f"{model}'s provider is rate limiting requests right now ({_upstream_reason(text)}). {when}",
             "retry_after": retry_after,
         }
-    if has_tools and isinstance(exc, ProviderBadRequest) and ("tool" in lowered or "function" in lowered):
+    if (
+        has_tools
+        and isinstance(exc, ProviderBadRequest)
+        and ("tool" in lowered or "function" in lowered)
+    ):
         return {
             "status": 400,
             "code": "tools_unsupported",
@@ -431,9 +502,17 @@ def _provider_failure(exc: Exception, model: str, *, has_tools: bool) -> dict[st
             "message": f"{model} does not support tools on its provider: {text}",
         }
     if isinstance(exc, ProviderAuthError):
-        return {"status": 502, "code": "provider_auth", "message": f"{model}'s provider refused the credentials: {text}"}
+        return {
+            "status": 502,
+            "code": "provider_auth",
+            "message": f"{model}'s provider refused the credentials: {text}",
+        }
     if isinstance(exc, ProviderBadRequest):
-        return {"status": 400, "code": "provider_bad_request", "message": f"{model}'s provider rejected the request: {text}"}
+        return {
+            "status": 400,
+            "code": "provider_bad_request",
+            "message": f"{model}'s provider rejected the request: {text}",
+        }
     if isinstance(exc, ProviderTimeout):
         hint = (
             " Its server stayed reachable the whole time, so the network is fine: the model is "
@@ -447,8 +526,16 @@ def _provider_failure(exc: Exception, model: str, *, has_tools: bool) -> dict[st
             "message": f"{model}'s provider did not answer in time: {text.rstrip('. ')}.{hint}",
         }
     if isinstance(exc, ProviderUnavailable):
-        return {"status": 502, "code": "provider_unavailable", "message": f"{model}'s provider is unavailable: {text}"}
-    return {"status": 502, "code": "provider_error", "message": f"{model}'s provider failed: {text}"}
+        return {
+            "status": 502,
+            "code": "provider_unavailable",
+            "message": f"{model}'s provider is unavailable: {text}",
+        }
+    return {
+        "status": 502,
+        "code": "provider_error",
+        "message": f"{model}'s provider failed: {text}",
+    }
 
 
 def _tool_calls_to_openai(raw: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -526,7 +613,7 @@ def _parse_origins(raw: str) -> list[str]:
     return [o.strip() for o in raw.split(",") if o.strip()]
 
 
-def _get_memory_bridge(app: FastAPI) -> "MemoryBridge":
+def _get_memory_bridge(app: FastAPI) -> MemoryBridge:
     """Lazily initialise the shared MemoryBridge instance."""
     bridge = getattr(app.state, "_memory_bridge", None)
     if bridge is None:
@@ -577,7 +664,7 @@ def _normalize_content(raw_content: str) -> str:
             parsed = json.loads(text)
             if isinstance(parsed, dict) and "text" in parsed:
                 text = parsed["text"]
-        except Exception:
+        except (ValueError, TypeError):
             pass
 
     # 2. Strip [show:Label] tags
@@ -695,7 +782,15 @@ async def _reconfigure_nodes(application: FastAPI, cfg: dict[str, Any]) -> None:
                 len(hp_models),
                 hp_models[:5],
             )
-        except Exception as e:
+        except (
+            httpx.HTTPError,
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            RuntimeError,
+        ) as e:
             log.warning("HomePilot model discovery failed: %s", e)
 
         await registry.upsert(
@@ -798,7 +893,10 @@ def create_app() -> FastAPI:
                 await aclose_shared_client()
             except Exception:  # shutdown must not fail on cleanup
                 log.debug("closing the Ollama client failed", exc_info=True)
-            log.info("Shutting down", extra={"uptime": format_duration(time.monotonic() - started)})
+            log.info(
+                "Shutting down",
+                extra={"uptime": format_duration(time.monotonic() - started)},
+            )
 
     app = FastAPI(title=settings.APP_NAME, lifespan=_lifespan)
     app.state.obridge = build_state()
@@ -832,10 +930,14 @@ def create_app() -> FastAPI:
                         request.headers.get("x-api-key"),
                         request.headers.get("authorization"),
                     )
-                    wait = rate_limits.INBOUND.hit(bucket, limit.requests_per_minute, label=label)
+                    wait = rate_limits.INBOUND.hit(
+                        bucket, limit.requests_per_minute, label=label
+                    )
                     if wait is not None:
                         retry_after = max(1, math.ceil(wait))
-                        note_request(reason=f"inbound rate limit ({limit.requests_per_minute}/minute)")
+                        note_request(
+                            reason=f"inbound rate limit ({limit.requests_per_minute}/minute)"
+                        )
                         response = JSONResponse(
                             status_code=429,
                             content={
@@ -891,12 +993,18 @@ def create_app() -> FastAPI:
                     incoming = value.decode("latin-1").strip()
                     break
             rid = incoming or new_request_id()
-            scope.setdefault("state", {})["request_id"] = rid  # request.state.request_id
+            scope.setdefault("state", {})[
+                "request_id"
+            ] = rid  # request.state.request_id
             header = rid.encode("latin-1", "replace")
 
             async def send_with_id(message):
                 if message["type"] == "http.response.start":
-                    headers = [(k, v) for k, v in message.get("headers", []) if k.lower() != b"x-request-id"]
+                    headers = [
+                        (k, v)
+                        for k, v in message.get("headers", [])
+                        if k.lower() != b"x-request-id"
+                    ]
                     headers.append((b"x-request-id", header))
                     message = {**message, "headers": headers}
                 await send(message)
@@ -924,7 +1032,9 @@ def create_app() -> FastAPI:
                         if length.isdigit() and int(length) > max_body:
                             response = JSONResponse(
                                 status_code=413,
-                                content={"detail": f"request body exceeds {max_body} bytes"},
+                                content={
+                                    "detail": f"request body exceeds {max_body} bytes"
+                                },
                             )
                             await response(scope, receive, send)
                             return
@@ -947,7 +1057,9 @@ def create_app() -> FastAPI:
         event loop; the returned callable only does the SQLite writes, so it
         can run in a worker thread (see ``_record_trace_async``).
         """
-        requested, resolved = fields.get("requested_model"), fields.get("resolved_model")
+        requested, resolved = fields.get("requested_model"), fields.get(
+            "resolved_model"
+        )
         # Not fallback_used: the trace sets it whenever the provider add-on is
         # loaded and local Ollama answered, even if no provider was a candidate.
         # The chat handler notes fallback itself when providers really failed.
@@ -1046,7 +1158,9 @@ def create_app() -> FastAPI:
 
                     synced = await sync_all(app)
                     if synced:
-                        log.info("Registered %d dynamic source(s) into the registry", synced)
+                        log.info(
+                            "Registered %d dynamic source(s) into the registry", synced
+                        )
                 except Exception as e:  # noqa: BLE001 - never block startup
                     log.warning("dynamic source sync at startup failed: %s", e)
 
@@ -1097,7 +1211,17 @@ def create_app() -> FastAPI:
                     snapshot.entry_count,
                     store.is_encrypted,
                 )
-            except Exception as exc:
+            except (
+                httpx.HTTPError,
+                OSError,
+                ValueError,
+                TypeError,
+                KeyError,
+                AttributeError,
+                RuntimeError,
+                ImportError,
+                ProviderError,
+            ) as exc:
                 log.warning("Provider addon init failed (non-fatal): %s", exc)
                 app.state.provider_registry = None
                 app.state.provider_router = None
@@ -1170,7 +1294,16 @@ def create_app() -> FastAPI:
                     node_id,
                     len(repo.list_models(node_id)),
                 )
-            except Exception as exc:
+            except (
+                httpx.HTTPError,
+                OSError,
+                ValueError,
+                TypeError,
+                KeyError,
+                AttributeError,
+                RuntimeError,
+                ImportError,
+            ) as exc:
                 log.warning("local catalog init failed (non-fatal): %s", exc)
                 app.state.local_catalog_repo = None
                 app.state.local_catalog_sync = None
@@ -1187,8 +1320,8 @@ def create_app() -> FastAPI:
             )
         )
 
-    from ollabridge.api.pair import router as pair_router
     from ollabridge.api.consumer_nodes import router as consumer_nodes_router
+    from ollabridge.api.pair import router as pair_router
     from ollabridge.connectors.media_proxy import router as media_proxy_router
 
     app.include_router(pair_router)
@@ -1222,12 +1355,16 @@ def create_app() -> FastAPI:
     app.include_router(local_catalog_router)
 
     # Model library: search Ollama and Hugging Face, sizes, opt-in "fits this PC"
-    from ollabridge.addons.local_catalog.library_routes import router as model_library_router
+    from ollabridge.addons.local_catalog.library_routes import (
+        router as model_library_router,
+    )
 
     app.include_router(model_library_router)
 
     # Model copies: an installed model under a new name with its own context window
-    from ollabridge.addons.local_catalog.variants_routes import router as model_variants_router
+    from ollabridge.addons.local_catalog.variants_routes import (
+        router as model_variants_router,
+    )
 
     app.include_router(model_variants_router)
 
@@ -1286,7 +1423,7 @@ def create_app() -> FastAPI:
     # from the env default OR a persisted UI override — so paired tokens
     # validate immediately after a restart.
     if rts.effective_auth_mode() == "pairing":
-        from ollabridge.core.pairing import PairingManager, PairingCode
+        from ollabridge.core.pairing import PairingCode, PairingManager
 
         mgr = PairingManager()
         initial_code = os.environ.pop("_OLLABRIDGE_INITIAL_PAIRING_CODE", "")
@@ -1314,10 +1451,10 @@ def create_app() -> FastAPI:
         not merely when HomePilot is switched off.
         """
         try:
-            from ollabridge.api.avatar_session import health_block  # noqa: PLC0415
+            from ollabridge.api.avatar_session import health_block
 
             block = health_block()
-        except Exception:
+        except (ImportError, AttributeError, RuntimeError, OSError):
             return {}
         return {"avatar": block} if block else {}
 
@@ -1329,7 +1466,7 @@ def create_app() -> FastAPI:
             nodes = await app.state.obridge.registry.list()
             ok = bool(nodes)
             detail = f"runtimes={len(nodes)}"
-        except Exception as e:
+        except (AttributeError, RuntimeError, OSError) as e:
             ok = False
             detail = str(e)
 
@@ -1359,7 +1496,9 @@ def create_app() -> FastAPI:
     ) -> dict[str, Any]:
         model = req.model or rts.get("default_model", settings.DEFAULT_MODEL)
         t0 = time.time()
-        prompt_tokens_est = sum(_estimate_tokens(_content_to_text(m.content)) for m in req.messages)
+        prompt_tokens_est = sum(
+            _estimate_tokens(_content_to_text(m.content)) for m in req.messages
+        )
         trace_provider: str | None = None
         trace_device: str | None = None
         trace_fallback = False
@@ -1368,7 +1507,9 @@ def create_app() -> FastAPI:
 
         try:
             payload_messages = [_message_to_wire(m) for m in req.messages]
-            wants_images = any(message_content.has_images(m.content) for m in req.messages)
+            wants_images = any(
+                message_content.has_images(m.content) for m in req.messages
+            )
             decision = await app.state.obridge.router.choose_node(
                 model=model, require_tools=bool(req.tools)
             )
@@ -1474,8 +1615,13 @@ def create_app() -> FastAPI:
                 tool_calls = _tool_calls_to_openai(frame_data.get("tool_calls") or [])
 
             elif node.connector == "direct_endpoint":
-                direct_payload: dict[str, Any] = {"model": model, "messages": payload_messages}
-                if req.max_tokens is not None:  # only when capped: the payload is otherwise unchanged
+                direct_payload: dict[str, Any] = {
+                    "model": model,
+                    "messages": payload_messages,
+                }
+                if (
+                    req.max_tokens is not None
+                ):  # only when capped: the payload is otherwise unchanged
                     direct_payload["max_tokens"] = req.max_tokens
                 data = await app.state.obridge.direct.chat(
                     base=node.endpoint or "",
@@ -1552,7 +1698,9 @@ def create_app() -> FastAPI:
                 # assistant's `tool_calls`. They used to be kept on local Ollama, which
                 # cannot serve a provider-namespaced model at all — the client saw an
                 # HTTP 500 wrapping a 404 from /api/chat whenever it offered tools.
-                provider_candidates = provider_router.resolve(model) if provider_router else []
+                provider_candidates = (
+                    provider_router.resolve(model) if provider_router else []
+                )
                 if provider_router and provider_candidates:
                     try:
                         extra: dict[str, Any] = {}
@@ -1577,11 +1725,15 @@ def create_app() -> FastAPI:
                             message_data = choices[0].get("message", {}) or {}
                             content = message_data.get("content") or ""
                             tool_calls = [
-                                c for c in (message_data.get("tool_calls") or []) if isinstance(c, dict)
+                                c
+                                for c in (message_data.get("tool_calls") or [])
+                                if isinstance(c, dict)
                             ]
                             addon_handled = True
                     except Exception as addon_exc:
-                        failure = _provider_failure(addon_exc, model, has_tools=bool(req.tools))
+                        failure = _provider_failure(
+                            addon_exc, model, has_tools=bool(req.tools)
+                        )
                         if failure is not None and (
                             failure["code"] == "tools_unsupported"
                             or _provider_namespaced(model, provider_candidates)
@@ -1608,9 +1760,11 @@ def create_app() -> FastAPI:
                                 or (
                                     "rate_limit_error"
                                     if failure["code"] == "rate_limited"
-                                    else "invalid_request_error"
-                                    if failure["status"] == 400
-                                    else "provider_error"
+                                    else (
+                                        "invalid_request_error"
+                                        if failure["status"] == 400
+                                        else "provider_error"
+                                    )
                                 ),
                                 "code": failure["code"],
                             }
@@ -1620,10 +1774,19 @@ def create_app() -> FastAPI:
                             if failure["code"] == "rate_limited" or network_failure:
                                 # Tell well-behaved clients how long to back off.
                                 headers = {
-                                    "Retry-After": str(max(1, math.ceil(failure.get("retry_after") or 5)))
+                                    "Retry-After": str(
+                                        max(
+                                            1,
+                                            math.ceil(failure.get("retry_after") or 5),
+                                        )
+                                    )
                                 }
                             if network_failure:
-                                headers["X-OllaBridge-Network"] = "offline" if failure["code"] == "network_offline" else "lost"
+                                headers["X-OllaBridge-Network"] = (
+                                    "offline"
+                                    if failure["code"] == "network_offline"
+                                    else "lost"
+                                )
                             raise HTTPException(
                                 status_code=failure["status"],
                                 detail={"error": error_body},
@@ -1666,7 +1829,8 @@ def create_app() -> FastAPI:
                             if local_failure is None:
                                 raise
                             raise HTTPException(
-                                status_code=local_failure["status"], detail={"error": local_failure["error"]}
+                                status_code=local_failure["status"],
+                                detail={"error": local_failure["error"]},
                             ) from local_exc
                         content = message.get("content", "") or ""
                         tool_calls = _tool_calls_to_openai(
@@ -1728,7 +1892,6 @@ def create_app() -> FastAPI:
             # --- Phase 1A: Normalize response text ---
             # Strip delivery artifacts (JSON wrappers, [show:] tags) that
             # non-web clients cannot render.
-            client_type = request.headers.get("x-client-type", "")
             content = _normalize_content(content)
 
             assistant_message: dict[str, Any] = {
@@ -1784,12 +1947,24 @@ def create_app() -> FastAPI:
                 from fastapi.responses import StreamingResponse
 
                 return StreamingResponse(  # type: ignore[return-value]
-                    iter(_sse_chunks(result)), media_type="text/event-stream",
+                    iter(_sse_chunks(result)),
+                    media_type="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
                 )
             return result
 
-        except Exception as e:
+        except (
+            HTTPException,
+            httpx.HTTPError,
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            RuntimeError,
+            ProviderError,
+            asyncio.TimeoutError,
+        ) as e:
             latency = int((time.time() - t0) * 1000)
             await _log_request_async(request, model=model, latency_ms=latency, ok=False)
 
@@ -1841,7 +2016,7 @@ def create_app() -> FastAPI:
         try:
             decision = await app.state.obridge.router.choose_node(model=model)
             node = decision.node
-        except Exception:
+        except (RuntimeError, ValueError, LookupError):
             return {"ok": False, "context": {}, "error": "no_node_for_model"}
 
         if node.connector != "homepilot":
@@ -1926,7 +2101,17 @@ def create_app() -> FastAPI:
                 "model": model,
             }
 
-        except Exception as e:
+        except (
+            httpx.HTTPError,
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            RuntimeError,
+            ProviderError,
+            asyncio.TimeoutError,
+        ) as e:
             latency = int((time.time() - t0) * 1000)
             await _log_request_async(request, model=model, latency_ms=latency, ok=False)
 
@@ -2016,7 +2201,7 @@ def create_app() -> FastAPI:
                     )
 
                     model_names.extend(await ollama_list())
-        except Exception:
+        except (AttributeError, TypeError, RuntimeError, OSError):
             pass
 
         return {
@@ -2046,7 +2231,7 @@ def create_app() -> FastAPI:
     ) -> dict[str, Any]:
         try:
             payload = await request.json()
-        except Exception:
+        except (ValueError, TypeError, ClientDisconnect):
             raise HTTPException(status_code=400, detail="Expected JSON body")
 
         if isinstance(payload, dict) and isinstance(payload.get("patch"), dict):
@@ -2068,7 +2253,7 @@ def create_app() -> FastAPI:
 
         try:
             SettingsPatch(**updates)
-        except Exception as e:
+        except (ValueError, TypeError) as e:
             raise HTTPException(status_code=422, detail=str(e))
 
         new_cfg = rts.update(updates)
@@ -2088,18 +2273,24 @@ def create_app() -> FastAPI:
         """
         try:
             payload = await request.json()
-        except Exception:
+        except (ValueError, TypeError, ClientDisconnect):
             raise HTTPException(status_code=400, detail="Expected JSON body")
         if not isinstance(payload, dict):
             raise HTTPException(status_code=422, detail="Body must be a JSON object")
 
-        mode = str(payload.get("mode") or payload.get("auth_mode") or "").lower().strip()
+        mode = (
+            str(payload.get("mode") or payload.get("auth_mode") or "").lower().strip()
+        )
         if not mode:
             # Compose from toggles. Pairing is a superset that already trusts
             # loopback, so it wins when both are on.
             pairing_on = bool(payload.get("pairing"))
             local_trust_on = bool(payload.get("local_trust"))
-            mode = "pairing" if pairing_on else ("local-trust" if local_trust_on else "required")
+            mode = (
+                "pairing"
+                if pairing_on
+                else ("local-trust" if local_trust_on else "required")
+            )
         if mode not in {"required", "local-trust", "pairing"}:
             raise HTTPException(
                 status_code=422,
@@ -2228,7 +2419,15 @@ def create_app() -> FastAPI:
                     "models": [],
                 }
 
-            except Exception as e:
+            except (
+                httpx.HTTPError,
+                OSError,
+                ValueError,
+                TypeError,
+                KeyError,
+                AttributeError,
+                RuntimeError,
+            ) as e:
                 return {
                     "ok": False,
                     "source": source,
@@ -2254,7 +2453,11 @@ def create_app() -> FastAPI:
         for node in nodes:
             if not node.healthy:
                 unreachable.append(
-                    {"source": node.connector or "ollama", "name": node.node_id, "reason": "unhealthy"}
+                    {
+                        "source": node.connector or "ollama",
+                        "name": node.node_id,
+                        "reason": "unhealthy",
+                    }
                 )
                 continue
             try:
@@ -2324,10 +2527,23 @@ def create_app() -> FastAPI:
                             )
                         )
 
-            except Exception as e:
+            except (
+                httpx.HTTPError,
+                OSError,
+                ValueError,
+                TypeError,
+                KeyError,
+                AttributeError,
+                RuntimeError,
+                ProviderError,
+            ) as e:
                 log.warning("Failed to list models from node %s: %s", node.node_id, e)
                 unreachable.append(
-                    {"source": node.connector or "ollama", "name": node.node_id, "reason": "list_failed"}
+                    {
+                        "source": node.connector or "ollama",
+                        "name": node.node_id,
+                        "reason": "list_failed",
+                    }
                 )
 
         # Dynamic addon providers (e.g. an Open WebUI-compatible source) expose
@@ -2355,10 +2571,16 @@ def create_app() -> FastAPI:
                                     )
                                 )
                     except Exception as e:  # noqa: BLE001
-                        log.warning("dynamic provider %s model list failed: %s", cfg.id, e)
+                        log.warning(
+                            "dynamic provider %s model list failed: %s", cfg.id, e
+                        )
                         unreachable.append(
-                            {"source": source, "name": source_name, "provider_id": cfg.id,
-                             "reason": "list_failed"}
+                            {
+                                "source": source,
+                                "name": source_name,
+                                "provider_id": cfg.id,
+                                "reason": "list_failed",
+                            }
                         )
 
                 # External accounts connected in Sources and switched on for
@@ -2373,7 +2595,13 @@ def create_app() -> FastAPI:
                 all_models.extend(dss.byok_runtime_models(registry, all_models))
             except Exception as e:  # noqa: BLE001
                 log.warning("dynamic provider enumeration failed: %s", e)
-                unreachable.append({"source": "providers", "name": "Providers", "reason": "list_failed"})
+                unreachable.append(
+                    {
+                        "source": "providers",
+                        "name": "Providers",
+                        "reason": "list_failed",
+                    }
+                )
 
         return all_models, unreachable
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any
 
 
 @dataclass
@@ -12,7 +12,7 @@ class RuntimeNodeState:
 
     node_id: str
     connector: str  # "relay_link" | "direct_endpoint"
-    endpoint: Optional[str] = None  # e.g. http://127.0.0.1:... for direct
+    endpoint: str | None = None  # e.g. http://127.0.0.1:... for direct
     tags: list[str] = field(default_factory=list)
     models: list[str] = field(default_factory=list)
     capacity: int = 1
@@ -37,7 +37,7 @@ class RuntimeRegistry:
             node.last_seen = datetime.now(timezone.utc)
             self._nodes[node.node_id] = node
 
-    async def touch(self, node_id: str, *, healthy: Optional[bool] = None) -> None:
+    async def touch(self, node_id: str, *, healthy: bool | None = None) -> None:
         async with self._lock:
             n = self._nodes.get(node_id)
             if not n:
@@ -50,7 +50,7 @@ class RuntimeRegistry:
         async with self._lock:
             self._nodes.pop(node_id, None)
 
-    async def get(self, node_id: str) -> Optional[RuntimeNodeState]:
+    async def get(self, node_id: str) -> RuntimeNodeState | None:
         async with self._lock:
             return self._nodes.get(node_id)
 

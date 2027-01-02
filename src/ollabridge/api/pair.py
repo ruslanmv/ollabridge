@@ -19,12 +19,13 @@ from ollabridge.core.pairing import PairingManager
 from ollabridge.core.security import require_admin
 from ollabridge.core.settings import settings
 
-
 router = APIRouter(prefix="/pair", tags=["pairing"])
 
 
 class PairRequest(BaseModel):
-    code: str = Field(..., description="The pairing code displayed in the gateway console")
+    code: str = Field(
+        ..., description="The pairing code displayed in the gateway console"
+    )
     label: str = Field("device", description="Friendly name for this device")
 
 
@@ -45,6 +46,7 @@ def _get_manager(request: Request) -> PairingManager:
         # Lazily create a PairingManager even if AUTH_MODE != pairing.
         # This allows the UI to generate codes and manage devices regardless.
         from ollabridge.core.security import set_pairing_manager
+
         mgr = PairingManager()
         request.app.state.pairing_manager = mgr
         set_pairing_manager(mgr)
@@ -81,8 +83,7 @@ async def pair_info(request: Request):
     if mgr is None:
         result["pairing_available"] = False
         result["message"] = (
-            "Pairing mode is not active. Current auth mode: "
-            + auth_mode
+            "Pairing mode is not active. Current auth mode: " + auth_mode
         )
         result["device_count"] = 0
         return result
@@ -91,7 +92,9 @@ async def pair_info(request: Request):
     result["device_count"] = len(mgr.list_devices())
     if code is None:
         result["pairing_available"] = False
-        result["message"] = "No active pairing code. Click 'Generate Code' to create one."
+        result["message"] = (
+            "No active pairing code. Click 'Generate Code' to create one."
+        )
     else:
         remaining = max(0, int(code.created_at + code.ttl - time.time()))
         result["pairing_available"] = True
@@ -135,7 +138,7 @@ async def pair_exchange(body: PairRequest, request: Request):
     if consumers is not None:
         try:
             consumers.ensure_from_pair(device_id, body.label)
-        except Exception:
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError):
             pass  # non-critical — don't block pairing
 
     return PairResponse(ok=True, device_id=device_id, token=raw_token)

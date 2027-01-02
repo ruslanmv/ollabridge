@@ -80,20 +80,28 @@ class OAuthClientCredentials:
         if self.audience:
             form["audience"] = self.audience
         try:
-            async with httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as client:
+            async with httpx.AsyncClient(
+                timeout=self._timeout, transport=self._transport
+            ) as client:
                 resp = await client.post(
                     self.token_url,
                     data=form,
                     headers={"Accept": "application/json"},
                 )
         except httpx.TimeoutException as exc:
-            raise ProviderUnavailable(f"oauth token timeout: {self._redact(str(exc))}") from exc
+            raise ProviderUnavailable(
+                f"oauth token timeout: {self._redact(str(exc))}"
+            ) from exc
         except httpx.HTTPError as exc:
-            raise ProviderUnavailable(f"oauth token transport error: {self._redact(str(exc))}") from exc
+            raise ProviderUnavailable(
+                f"oauth token transport error: {self._redact(str(exc))}"
+            ) from exc
 
         if resp.status_code in (400, 401, 403):
             # Bad/again client credentials → an auth error, not a retryable one.
-            raise ProviderAuthError(f"oauth client-credentials rejected (HTTP {resp.status_code})")
+            raise ProviderAuthError(
+                f"oauth client-credentials rejected (HTTP {resp.status_code})"
+            )
         if resp.status_code != 200:
             raise ProviderUnavailable(f"oauth token endpoint HTTP {resp.status_code}")
 
@@ -106,7 +114,11 @@ class OAuthClientCredentials:
         if not token:
             raise ProviderAuthError("oauth token response had no access_token")
         expires_in = data.get("expires_in")
-        ttl = int(expires_in) if isinstance(expires_in, (int, float, str)) and str(expires_in).isdigit() else 3600
+        ttl = (
+            int(expires_in)
+            if isinstance(expires_in, (int, float, str)) and str(expires_in).isdigit()
+            else 3600
+        )
         self._token = token
         self._expires_at = time.time() + max(0, ttl - _EXPIRY_SKEW_SECONDS)
         return token

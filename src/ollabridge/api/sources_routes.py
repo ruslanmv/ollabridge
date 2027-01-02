@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
-from typing import Any, Optional
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -33,11 +33,10 @@ from ollabridge.providers_meta import (
     STORAGE_MODES,
     ProviderRecord,
     apply_extras,
-    extra_fields_for,
     fields_for_record,
     format_header_lines,
-    get_record,
     get_extra,
+    get_record,
     load_providers,
     missing_extras,
     remove_record,
@@ -56,20 +55,20 @@ router = APIRouter(prefix="/admin/sources", tags=["sources"])
 class SourceUpsert(BaseModel):
     """Add or update a source. Omitted fields keep their current values."""
 
-    api_key: Optional[str] = Field(
+    api_key: str | None = Field(
         default=None,
         description="Provider API key (stored encrypted; never echoed back)",
     )
-    display_name: Optional[str] = None
-    base_url: Optional[str] = None
-    default_model: Optional[str] = None
-    enabled: Optional[bool] = None
-    allow_routing: Optional[bool] = None
-    sharing: Optional[str] = None  # private | account | workspace | organization
-    storage_mode: Optional[str] = (
+    display_name: str | None = None
+    base_url: str | None = None
+    default_model: str | None = None
+    enabled: bool | None = None
+    allow_routing: bool | None = None
+    sharing: str | None = None  # private | account | workspace | organization
+    storage_mode: str | None = (
         None  # local_only | cloud_encrypted_vault | organization_vault
     )
-    extra: Optional[dict[str, str]] = Field(
+    extra: dict[str, str] | None = Field(
         default=None,
         description=(
             "Provider-specific non-secret config declared by the catalog, "
@@ -113,9 +112,7 @@ def _source_view(rec: ProviderRecord, key: str | None) -> dict[str, Any]:
         "label": spec.label if spec else rec.name,
         "key": redact_secret(key) if key else None,
         "key_configured": bool(key),
-        "extra_fields": [
-            _field_view(rec, f) for f in fields_for_record(rec)
-        ],
+        "extra_fields": [_field_view(rec, f) for f in fields_for_record(rec)],
         "missing_config": missing,
         "supports_discovery": _supports_discovery(rec.kind or rec.name),
         # Models worth suggesting before a key has been saved to discover
@@ -170,7 +167,10 @@ async def get_source(name: str, _key: str = Depends(require_api_key)) -> dict[st
 
 @router.post("/{name}")
 async def upsert_source(
-    name: str, body: SourceUpsert, request: Request, _key: str = Depends(require_api_key)
+    name: str,
+    body: SourceUpsert,
+    request: Request,
+    _key: str = Depends(require_api_key),
 ) -> dict[str, Any]:
     """Add or update a source. Saves the key encrypted, then tests it. For a
     dynamic source (one that discovers its models at runtime) it also registers
@@ -221,7 +221,10 @@ async def upsert_source(
         if HEADERS_FIELD in rec.extra:
             apply_extras(rec, {HEADERS_FIELD: format_header_lines(headers)})
 
-    if name in ("azure-openai", "custom", "open_webui", "cpu-shard") and not rec.base_url:
+    if (
+        name in ("azure-openai", "custom", "open_webui", "cpu-shard")
+        and not rec.base_url
+    ):
         raise HTTPException(422, "base_url is required for this source")
 
     if body.api_key is not None:
@@ -288,7 +291,9 @@ def _apply_default_model(
     """Fill in a free default model when the source has none. Returns the record."""
     from ollabridge.addons.providers.services import dynamic_source_sync as dss
 
-    if rec.default_model or (body.default_model is not None and body.default_model.strip()):
+    if rec.default_model or (
+        body.default_model is not None and body.default_model.strip()
+    ):
         return rec
     chosen = dss.default_model_for(rec, models)
     if not chosen:
@@ -348,14 +353,18 @@ async def _discover_models(name: str) -> tuple[ProviderRecord, list[dict[str, An
     try:
         return rec, dss.normalize_models(rec, await adapter.list_models())
     except ProviderAuthError as exc:
-        raise HTTPException(401, _with_reason("the server rejected this API key", exc, secret))
+        raise HTTPException(
+            401, _with_reason("the server rejected this API key", exc, secret)
+        )
     except ProviderQuotaExceeded as exc:
         raise HTTPException(
-            429, _with_reason("the provider is rate limiting or out of quota", exc, secret)
+            429,
+            _with_reason("the provider is rate limiting or out of quota", exc, secret),
         )
     except ProviderError as exc:
         raise HTTPException(
-            502, _with_reason(f"model discovery failed: {type(exc).__name__}", exc, secret)
+            502,
+            _with_reason(f"model discovery failed: {type(exc).__name__}", exc, secret),
         )
 
 
@@ -394,7 +403,11 @@ async def source_models(
     rec, models = await _discover_models(name)
     pc = _as_bool(persona_compatible)
     filtered = OpenWebUIAdapter.filter_models(
-        models, connection_type=connection_type, tag=tag, category=category, persona_compatible=pc,
+        models,
+        connection_type=connection_type,
+        tag=tag,
+        category=category,
+        persona_compatible=pc,
     )
     free_only = _as_bool(free)
     if free_only is not None:
@@ -402,7 +415,8 @@ async def source_models(
     if search:
         q = search.lower()
         filtered = [
-            m for m in filtered
+            m
+            for m in filtered
             if q in str(m.get("id", "")).lower() or q in str(m.get("name", "")).lower()
         ]
     return {

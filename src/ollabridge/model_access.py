@@ -212,7 +212,9 @@ def cloud_manifest(
     records = load_all(path)
     out: list[dict] = []
     for source_id, source_label, model_id in models:
-        rec = records.get(_key(source_id, model_id)) or _default_access(source_id, model_id)
+        rec = records.get(_key(source_id, model_id)) or _default_access(
+            source_id, model_id
+        )
         if not (rec.enabled and rec.visible_cloud):
             continue
         out.append(

@@ -42,11 +42,20 @@ def rpm_from_env(raw: str | None) -> int:
     """``RATE_LIMIT`` in slowapi syntax (``60/minute``, ``2/second``,
     ``600/hour``) as requests per minute: the inbound limit's starting value.
     Anything unreadable gives 60, the documented default."""
-    m = re.fullmatch(r"\s*(\d+)\s*(?:/|per)\s*(second|minute|hour|day)s?\s*", raw or "", re.IGNORECASE)
+    m = re.fullmatch(
+        r"\s*(\d+)\s*(?:/|per)\s*(second|minute|hour|day)s?\s*",
+        raw or "",
+        re.IGNORECASE,
+    )
     if not m:
         return 60
     n, unit = int(m.group(1)), m.group(2).lower()
-    per_minute = {"second": n * 60.0, "minute": float(n), "hour": n / 60.0, "day": n / 1440.0}[unit]
+    per_minute = {
+        "second": n * 60.0,
+        "minute": float(n),
+        "hour": n / 60.0,
+        "day": n / 1440.0,
+    }[unit]
     return max(1, math.ceil(per_minute))
 
 
@@ -129,7 +138,10 @@ def current() -> RateLimitSettings:
         try:
             _current = RateLimitSettings.model_validate(raw)
         except ValidationError as exc:
-            log.warning("Ignoring invalid saved rate limits (%d error(s)); using defaults", exc.error_count())
+            log.warning(
+                "Ignoring invalid saved rate limits (%d error(s)); using defaults",
+                exc.error_count(),
+            )
             _current = RateLimitSettings()
     return _current
 
@@ -139,7 +151,9 @@ def save(new: RateLimitSettings) -> RateLimitSettings:
     Provider entries equal to the defaults are dropped, so "configured" in
     the dashboard means "differs from today's behaviour"."""
     global _current
-    pruned = {pid: lim for pid, lim in new.providers.items() if lim != DEFAULT_PROVIDER_LIMIT}
+    pruned = {
+        pid: lim for pid, lim in new.providers.items() if lim != DEFAULT_PROVIDER_LIMIT
+    }
     data = new.model_copy(update={"providers": pruned})
     rts.update({SETTINGS_KEY: data.model_dump()})
     _current = data
@@ -163,7 +177,9 @@ def _iso(ts: float) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
 
 
-def client_identity(host: str | None, x_api_key: str | None, authorization: str | None) -> tuple[str, str]:
+def client_identity(
+    host: str | None, x_api_key: str | None, authorization: str | None
+) -> tuple[str, str]:
     """``(bucket, label)`` for one caller: its address, and the API key when it
     sends one, so two containers behind one bridge address with different
     keys are counted apart. The key itself is never kept or shown, only a
@@ -183,7 +199,11 @@ class InboundLimiter:
     any minute. A refused request is not counted, so a client that backs off
     for the Retry-After it was given gets in."""
 
-    def __init__(self, clock: Callable[[], float] = time.monotonic, wall: Callable[[], float] = time.time) -> None:
+    def __init__(
+        self,
+        clock: Callable[[], float] = time.monotonic,
+        wall: Callable[[], float] = time.time,
+    ) -> None:
         self._clock = clock
         self._wall = wall
         self._lock = threading.Lock()
@@ -203,7 +223,13 @@ class InboundLimiter:
                 # The limit may have been lowered below what the window holds:
                 # wait until enough old hits have aged out.
                 retry_after = max(hits[len(hits) - rpm] + WINDOW_SECONDS - now, 0.001)
-                self.refusals.append({"ts": self._wall(), "client": label or bucket, "retry_after": retry_after})
+                self.refusals.append(
+                    {
+                        "ts": self._wall(),
+                        "client": label or bucket,
+                        "retry_after": retry_after,
+                    }
+                )
                 return retry_after
             hits.append(now)
             if now - self._last_prune > WINDOW_SECONDS:
@@ -212,13 +238,21 @@ class InboundLimiter:
 
     def _prune(self, now: float) -> None:
         self._last_prune = now
-        for bucket in [b for b, hits in self._hits.items() if not hits or hits[-1] <= now - WINDOW_SECONDS]:
+        for bucket in [
+            b
+            for b, hits in self._hits.items()
+            if not hits or hits[-1] <= now - WINDOW_SECONDS
+        ]:
             del self._hits[bucket]
 
     def snapshot(self, limit: InboundLimit) -> dict[str, Any]:
         now, wall = self._clock(), self._wall()
         with self._lock:
-            active = sum(1 for hits in self._hits.values() if hits and hits[-1] > now - WINDOW_SECONDS)
+            active = sum(
+                1
+                for hits in self._hits.values()
+                if hits and hits[-1] > now - WINDOW_SECONDS
+            )
             refusals = list(self.refusals)
         return {
             "enabled": limit.enabled,
@@ -226,7 +260,11 @@ class InboundLimiter:
             "active_clients": active,
             "refused_last_hour": sum(1 for r in refusals if r["ts"] > wall - 3600),
             "recent": [
-                {"at": _iso(r["ts"]), "client": r["client"], "retry_after": round(r["retry_after"], 1)}
+                {
+                    "at": _iso(r["ts"]),
+                    "client": r["client"],
+                    "retry_after": round(r["retry_after"], 1),
+                }
                 for r in reversed(refusals[-10:])
             ],
         }

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ollabridge.core.registry import RuntimeRegistry, RuntimeNodeState
+from ollabridge.core.registry import RuntimeNodeState, RuntimeRegistry
 
 
 @dataclass(frozen=True)
@@ -48,7 +48,7 @@ class Router:
             ]
 
         # Smart routing: persona:* and personality:* models go to HomePilot nodes
-        if model and (model.startswith("persona:") or model.startswith("personality:")):
+        if model and (model.startswith(("persona:", "personality:"))):
             hp_nodes = [n for n in nodes if n.connector == "homepilot"]
             if hp_nodes:
                 # Prefer HomePilot nodes for persona models

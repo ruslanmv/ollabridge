@@ -22,7 +22,9 @@ class DirectEndpointConnector(Connector):
         return r.json()
 
     async def embeddings(self, *, base: str, payload: dict[str, Any]) -> dict[str, Any]:
-        r = await self._client.post(f"{base.rstrip('/')}/node/v1/embeddings", json=payload)
+        r = await self._client.post(
+            f"{base.rstrip('/')}/node/v1/embeddings", json=payload
+        )
         r.raise_for_status()
         return r.json()
 

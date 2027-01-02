@@ -71,9 +71,14 @@ def _view(request: Request) -> dict[str, Any]:
         state = registry.get_state(config.id)
         rows.append(
             _provider_row(
-                config.id, name=config.name, kind=config.kind, enabled=config.enabled,
-                registered=True, requests=int(getattr(state, "request_count", 0) or 0),
-                cfg=cfg, gates=gates,
+                config.id,
+                name=config.name,
+                kind=config.kind,
+                enabled=config.enabled,
+                registered=True,
+                requests=int(getattr(state, "request_count", 0) or 0),
+                cfg=cfg,
+                gates=gates,
             )
         )
     # Settings saved for a provider that is not registered right now (a
@@ -83,7 +88,14 @@ def _view(request: Request) -> dict[str, Any]:
     for pid in sorted((set(cfg.providers) | set(gates)) - known):
         rows.append(
             _provider_row(
-                pid, name=pid, kind="", enabled=False, registered=False, requests=0, cfg=cfg, gates=gates
+                pid,
+                name=pid,
+                kind="",
+                enabled=False,
+                registered=False,
+                requests=0,
+                cfg=cfg,
+                gates=gates,
             )
         )
     rows.sort(
@@ -127,14 +139,19 @@ async def put_rate_limits(request: Request) -> dict[str, Any]:
         new = RateLimitSettings.model_validate(payload)
     except ValidationError as exc:
         detail = "; ".join(
-            f"{'.'.join(str(p) for p in err['loc'])}: {err['msg']}" for err in exc.errors()
+            f"{'.'.join(str(p) for p in err['loc'])}: {err['msg']}"
+            for err in exc.errors()
         )
         raise HTTPException(status_code=422, detail=detail)
 
     saved = rate_limits.save(new)
     log.info(
         "Rate limits changed via admin API (no restart): inbound %s, %d provider(s) limited",
-        f"{saved.inbound.requests_per_minute}/minute per client" if saved.inbound.enabled else "off",
+        (
+            f"{saved.inbound.requests_per_minute}/minute per client"
+            if saved.inbound.enabled
+            else "off"
+        ),
         len(saved.providers),
     )
     return {"ok": True, **_view(request)}

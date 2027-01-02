@@ -10,8 +10,9 @@ from __future__ import annotations
 import datetime as dt
 import json
 import threading
+from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Any, Dict, Iterable, Mapping, Optional
+from typing import Any
 
 from ollabridge.core import paths
 
@@ -26,27 +27,36 @@ SLOW_AFTER_MS = 15_000
 CHECK_APP = "model-check"
 
 _DETAIL_MAX = 300
-_RETIRED_HINTS = ("no healthy deployments", "model not found", "does not exist", "unknown model")
+_RETIRED_HINTS = (
+    "no healthy deployments",
+    "model not found",
+    "does not exist",
+    "unknown model",
+)
 
 
-def _source_name(source: Optional[str]) -> str:
+def _source_name(source: str | None) -> str:
     return source or "its provider"
 
 
-def successor(model: str, inventory_ids: Iterable[str]) -> Optional[str]:
+def successor(model: str, inventory_ids: Iterable[str]) -> str | None:
     """A listed id that extends this one (``x-kimi-k3`` → ``x-kimi-k3-1-pro``)."""
-    candidates = sorted(i for i in inventory_ids if i != model and i.startswith(f"{model}-"))
+    candidates = sorted(
+        i for i in inventory_ids if i != model and i.startswith(f"{model}-")
+    )
     return candidates[0] if candidates else None
 
 
-def _error_of(body: Any) -> tuple[Optional[str], str]:
+def _error_of(body: Any) -> tuple[str | None, str]:
     """(code, message) from an OpenAI-style or FastAPI error body."""
     if isinstance(body, Mapping):
         inner = body.get("detail", body)
         if isinstance(inner, Mapping):
             err = inner.get("error", inner)
             if isinstance(err, Mapping):
-                return (str(err["code"]) if err.get("code") else None), str(err.get("message") or "")
+                return (str(err["code"]) if err.get("code") else None), str(
+                    err.get("message") or ""
+                )
             return None, str(inner)
         return None, str(inner)
     return None, str(body or "")
@@ -54,14 +64,14 @@ def _error_of(body: Any) -> tuple[Optional[str], str]:
 
 def verdict(
     *,
-    status: Optional[int],
+    status: int | None,
     body: Any,
-    latency_ms: Optional[int],
+    latency_ms: int | None,
     timed_out: bool = False,
-    source: Optional[str] = None,
+    source: str | None = None,
     inventory_ids: Iterable[str] = (),
     model: str = "",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """→ ``{verdict, reason_code, plain, detail}``. Pure: no network, no I/O.
 
     ``verdict`` is ``working`` | ``slow`` | ``not_working``. ``reason_code`` is
@@ -74,9 +84,12 @@ def verdict(
     seconds = f"{(latency_ms or 0) / 1000:.1f} s"
 
     if timed_out:
-        return {"verdict": "not_working", "reason_code": "check_timeout",
-                "plain": f"No answer within {int(CHECK_TIMEOUT_S)} s. {name} may be overloaded right now.",
-                "detail": None}
+        return {
+            "verdict": "not_working",
+            "reason_code": "check_timeout",
+            "plain": f"No answer within {int(CHECK_TIMEOUT_S)} s. {name} may be overloaded right now.",
+            "detail": None,
+        }
 
     if status == 200:
         content = ""
@@ -84,26 +97,52 @@ def verdict(
             choices = body.get("choices") or []
             if choices and isinstance(choices[0], Mapping):
                 message = choices[0].get("message") or {}
-                content = str(message.get("content") or "") if isinstance(message, Mapping) else ""
+                content = (
+                    str(message.get("content") or "")
+                    if isinstance(message, Mapping)
+                    else ""
+                )
         if latency_ms is not None and latency_ms > SLOW_AFTER_MS:
-            return {"verdict": "slow", "reason_code": "slow",
-                    "plain": f"Answered, but took {seconds}. It may be busy right now.", "detail": None}
+            return {
+                "verdict": "slow",
+                "reason_code": "slow",
+                "plain": f"Answered, but took {seconds}. It may be busy right now.",
+                "detail": None,
+            }
         if not content.strip():
-            return {"verdict": "working", "reason_code": "empty_answer",
-                    "plain": f"Answered in {seconds}, but the reply was empty (it used its whole limit thinking).",
-                    "detail": None}
-        return {"verdict": "working", "reason_code": "ok", "plain": f"Answered in {seconds}.", "detail": None}
+            return {
+                "verdict": "working",
+                "reason_code": "empty_answer",
+                "plain": f"Answered in {seconds}, but the reply was empty (it used its whole limit thinking).",
+                "detail": None,
+            }
+        return {
+            "verdict": "working",
+            "reason_code": "ok",
+            "plain": f"Answered in {seconds}.",
+            "detail": None,
+        }
 
     code, message = _error_of(body)
-    detail = redact_text(f"HTTP {status}: {message}" if status else message)[:_DETAIL_MAX] or None
+    detail = (
+        redact_text(f"HTTP {status}: {message}" if status else message)[:_DETAIL_MAX]
+        or None
+    )
     lowered = message.lower()
 
     if code == "model_not_found" or any(hint in lowered for hint in _RETIRED_HINTS):
-        plain = f"This model is no longer available from {name}. It may have been renamed."
+        plain = (
+            f"This model is no longer available from {name}. It may have been renamed."
+        )
         nxt = successor(model, inventory_ids)
         if nxt:
             plain += f" Try {nxt}."
-        return {"verdict": "not_working", "reason_code": code or "retired", "plain": plain, "detail": detail}
+        return {
+            "verdict": "not_working",
+            "reason_code": code or "retired",
+            "plain": plain,
+            "detail": detail,
+        }
     if code == "rate_limited" or status == 429:
         plain = f"{name} is limiting requests right now. Try again in a minute."
     elif code == "provider_timeout" or status == 504:
@@ -120,23 +159,37 @@ def verdict(
         plain = "This model can't be used this way."
     else:
         plain = f"{name} returned an error."
-    return {"verdict": "not_working", "reason_code": code or (f"http_{status}" if status else "error"),
-            "plain": plain, "detail": detail}
+    return {
+        "verdict": "not_working",
+        "reason_code": code or (f"http_{status}" if status else "error"),
+        "plain": plain,
+        "detail": detail,
+    }
 
 
 # ── last result per model ───────────────────────────────────────────────
 
+
 class CheckStore:
     """``<OLLABRIDGE_HOME>/model_checks.json``: the last check of each model."""
 
-    _KEYS = ("model", "source", "verdict", "reason_code", "plain", "latency_ms",
-             "http_status", "detail", "checked_at")
+    _KEYS = (
+        "model",
+        "source",
+        "verdict",
+        "reason_code",
+        "plain",
+        "latency_ms",
+        "http_status",
+        "detail",
+        "checked_at",
+    )
 
     def __init__(self, path: Path | None = None) -> None:
         self.path = path or (paths.data_dir() / "model_checks.json")
         self._lock = threading.Lock()
 
-    def all(self) -> Dict[str, Dict[str, Any]]:
+    def all(self) -> dict[str, dict[str, Any]]:
         with self._lock:
             try:
                 data = json.loads(self.path.read_text(encoding="utf-8"))

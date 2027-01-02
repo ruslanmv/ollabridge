@@ -7,10 +7,14 @@ import os
 import platform as py_platform
 import random
 import socket
+import subprocess
 import time
 import uuid
 from dataclasses import dataclass
 from typing import Any
+
+import httpx
+from websockets.exceptions import WebSocketException
 
 from ollabridge.core.websocket_client import connection_options, websocket_connect
 from ollabridge.node import capability_report, gen_config
@@ -41,18 +45,26 @@ class CloudDeviceConfig:
 
 
 def default_node_id() -> str:
-    return os.environ.get("OBRIDGE_NODE_ID") or f"node-{socket.gethostname()}-{uuid.uuid4().hex[:6]}"
+    return (
+        os.environ.get("OBRIDGE_NODE_ID")
+        or f"node-{socket.gethostname()}-{uuid.uuid4().hex[:6]}"
+    )
 
 
 def runtime_options(payload: dict[str, Any]) -> dict[str, Any] | None:
     """Ollama options for a chat frame: the gateway sends them as ``options`` (the output cap as
     ``num_predict``); an OpenAI-shaped payload carries the cap as ``max_completion_tokens`` or
-    ``max_tokens``. None when the frame sets none, so the runtime sees exactly what it saw before."""
+    ``max_tokens``. None when the frame sets none, so the runtime sees exactly what it saw before.
+    """
     options = dict(payload.get("options") or {})
     cap = payload.get("max_completion_tokens")
     if cap is None:
         cap = payload.get("max_tokens")
-    if isinstance(cap, int) and not isinstance(cap, bool) and "num_predict" not in options:
+    if (
+        isinstance(cap, int)
+        and not isinstance(cap, bool)
+        and "num_predict" not in options
+    ):
         options["num_predict"] = cap
     return options or None
 
@@ -102,23 +114,55 @@ async def run_node(config: NodeConfig) -> None:
                             data["tool_calls"] = message["tool_calls"]
                         res = {"type": "res", "id": req_id, "ok": True, "data": data}
                     else:
-                        content = await runtime.chat(model=payload["model"], messages=payload["messages"],
-                                                     options=runtime_options(payload))
-                        res = {"type": "res", "id": req_id, "ok": True, "data": {"content": content}}
+                        content = await runtime.chat(
+                            model=payload["model"],
+                            messages=payload["messages"],
+                            options=runtime_options(payload),
+                        )
+                        res = {
+                            "type": "res",
+                            "id": req_id,
+                            "ok": True,
+                            "data": {"content": content},
+                        }
                 elif op == "embeddings":
-                    emb = await runtime.embeddings(model=payload["model"], text=payload.get("input") or "")
-                    res = {"type": "res", "id": req_id, "ok": True, "data": {"embedding": emb}}
+                    emb = await runtime.embeddings(
+                        model=payload["model"], text=payload.get("input") or ""
+                    )
+                    res = {
+                        "type": "res",
+                        "id": req_id,
+                        "ok": True,
+                        "data": {"embedding": emb},
+                    }
                 elif op == "models":
                     models = await runtime.list_models()
                     res = {
                         "type": "res",
                         "id": req_id,
                         "ok": True,
-                        "data": {"object": "list", "data": [{"id": m, "object": "model"} for m in models]},
+                        "data": {
+                            "object": "list",
+                            "data": [{"id": m, "object": "model"} for m in models],
+                        },
                     }
                 else:
-                    res = {"type": "res", "id": req_id, "ok": False, "error": f"unknown op: {op}"}
-            except Exception as e:
+                    res = {
+                        "type": "res",
+                        "id": req_id,
+                        "ok": False,
+                        "error": f"unknown op: {op}",
+                    }
+            except (
+                httpx.HTTPError,
+                OSError,
+                ValueError,
+                TypeError,
+                KeyError,
+                AttributeError,
+                RuntimeError,
+                WebSocketException,
+            ) as e:
                 res = {"type": "res", "id": req_id, "ok": False, "error": str(e)}
 
             await ws.send(json.dumps(res))
@@ -185,8 +229,19 @@ async def run_cloud_device(config: CloudDeviceConfig) -> None:
             hello["node"] = capability_report.build_node_block(
                 models, runtimes, _platform_short()
             )
-            hello["capabilities"] = capabilities + capability_report.extra_capabilities(runtimes)
-        except Exception:
+            hello["capabilities"] = capabilities + capability_report.extra_capabilities(
+                runtimes
+            )
+        except (
+            httpx.HTTPError,
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            RuntimeError,
+            ImportError,
+        ):
             pass  # never block the connection on capability detection
 
         # Avatar session relay. Advertised only when this machine has a HomePilot to relay
@@ -211,7 +266,7 @@ async def run_cloud_device(config: CloudDeviceConfig) -> None:
             while not stop.is_set():
                 try:
                     await ws.send(json.dumps({"type": "ping"}))
-                except Exception:
+                except (OSError, RuntimeError, WebSocketException):
                     return
                 await asyncio.sleep(30)
 
@@ -248,7 +303,10 @@ async def run_cloud_device(config: CloudDeviceConfig) -> None:
                             "type": "res",
                             "id": req_id,
                             "ok": True,
-                            "data": {"object": "list", "data": [{"id": m, "object": "model"} for m in models]},
+                            "data": {
+                                "object": "list",
+                                "data": [{"id": m, "object": "model"} for m in models],
+                            },
                         }
                         await ws.send(json.dumps(res))
                         continue
@@ -264,7 +322,13 @@ async def run_cloud_device(config: CloudDeviceConfig) -> None:
                             "data": {
                                 "object": "list",
                                 "model": model,
-                                "data": [{"object": "embedding", "index": 0, "embedding": emb}],
+                                "data": [
+                                    {
+                                        "object": "embedding",
+                                        "index": 0,
+                                        "embedding": emb,
+                                    }
+                                ],
                             },
                         }
                         await ws.send(json.dumps(res))
@@ -276,20 +340,38 @@ async def run_cloud_device(config: CloudDeviceConfig) -> None:
                         stream = bool(payload.get("stream") is True)
 
                         if not stream:
-                            content = await runtime.chat(model=model, messages=messages, options=runtime_options(payload))
+                            content = await runtime.chat(
+                                model=model,
+                                messages=messages,
+                                options=runtime_options(payload),
+                            )
                             res = {
                                 "type": "res",
                                 "id": req_id,
                                 "ok": True,
-                                "data": _chat_completion_payload(model=model, content=content),
+                                "data": _chat_completion_payload(
+                                    model=model, content=content
+                                ),
                             }
                             await ws.send(json.dumps(res))
                             continue
 
                         # Streaming: send delta chunks + done
-                        async for chunk in runtime.chat_stream(model=model, messages=messages, options=runtime_options(payload)):
-                            await ws.send(json.dumps({"type": "delta", "id": req_id, "content": chunk}))
-                        await ws.send(json.dumps({"type": "done", "id": req_id, "finish_reason": "stop"}))
+                        async for chunk in runtime.chat_stream(
+                            model=model,
+                            messages=messages,
+                            options=runtime_options(payload),
+                        ):
+                            await ws.send(
+                                json.dumps(
+                                    {"type": "delta", "id": req_id, "content": chunk}
+                                )
+                            )
+                        await ws.send(
+                            json.dumps(
+                                {"type": "done", "id": req_id, "finish_reason": "stop"}
+                            )
+                        )
                         continue
 
                     # Wave A / Batch 4 (LN-2): image/video generation ops. Only
@@ -299,37 +381,86 @@ async def run_cloud_device(config: CloudDeviceConfig) -> None:
                     # belt-and-braces guard).
                     if is_generation_op(op):
                         if not gen_config.gen_enabled():
-                            await ws.send(json.dumps({
-                                "type": "res", "id": req_id, "ok": False,
-                                "error": "generation is disabled on this node",
-                            }))
+                            await ws.send(
+                                json.dumps(
+                                    {
+                                        "type": "res",
+                                        "id": req_id,
+                                        "ok": False,
+                                        "error": "generation is disabled on this node",
+                                    }
+                                )
+                            )
                             continue
 
-                        async def _send_progress(pct: int, message: str, _rid=req_id) -> None:
+                        async def _send_progress(
+                            pct: int, message: str, _rid=req_id
+                        ) -> None:
                             try:
-                                await ws.send(json.dumps({
-                                    "type": "progress", "id": _rid,
-                                    "progress": pct, "message": message,
-                                }))
-                            except Exception:
+                                await ws.send(
+                                    json.dumps(
+                                        {
+                                            "type": "progress",
+                                            "id": _rid,
+                                            "progress": pct,
+                                            "message": message,
+                                        }
+                                    )
+                                )
+                            except (
+                                OSError,
+                                RuntimeError,
+                                WebSocketException,
+                                ValueError,
+                                TypeError,
+                            ):
                                 pass
 
-                        data = await run_generation(op, payload, on_progress=_send_progress)
-                        await ws.send(json.dumps({"type": "res", "id": req_id, "ok": True, "data": data}))
+                        data = await run_generation(
+                            op, payload, on_progress=_send_progress
+                        )
+                        await ws.send(
+                            json.dumps(
+                                {"type": "res", "id": req_id, "ok": True, "data": data}
+                            )
+                        )
                         continue
 
                     # Unknown op
-                    await ws.send(json.dumps({"type": "res", "id": req_id, "ok": False, "error": f"unknown op: {op}"}))
+                    await ws.send(
+                        json.dumps(
+                            {
+                                "type": "res",
+                                "id": req_id,
+                                "ok": False,
+                                "error": f"unknown op: {op}",
+                            }
+                        )
+                    )
 
-                except Exception as e:
+                except (
+                    httpx.HTTPError,
+                    OSError,
+                    ValueError,
+                    TypeError,
+                    KeyError,
+                    AttributeError,
+                    RuntimeError,
+                    WebSocketException,
+                    subprocess.SubprocessError,
+                ) as e:
                     # Cloud protocol supports either res(ok=false) or error frames; keep it simple:
-                    await ws.send(json.dumps({"type": "res", "id": req_id, "ok": False, "error": str(e)}))
+                    await ws.send(
+                        json.dumps(
+                            {"type": "res", "id": req_id, "ok": False, "error": str(e)}
+                        )
+                    )
 
         finally:
             stop.set()
             try:
                 hb_task.cancel()
-            except Exception:
+            except RuntimeError:
                 pass
 
 

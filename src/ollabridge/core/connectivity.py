@@ -198,7 +198,7 @@ def classify(exc: BaseException) -> TransportFault | None:
     (an HTTP status, a bad payload) or the error is not about the network."""
     try:
         import httpx
-    except Exception:  # pragma: no cover - httpx is a hard dependency
+    except ImportError:  # pragma: no cover - httpx is a hard dependency
         httpx = None  # type: ignore[assignment]
 
     # The provider answered with an HTTP status (a 504 from its own proxy
@@ -221,7 +221,10 @@ def classify(exc: BaseException) -> TransportFault | None:
             return TransportFault("dns", str(e))
         if isinstance(e, ssl.SSLError):
             return TransportFault("tls", str(e))
-        if isinstance(e, ConnectionRefusedError) or getattr(e, "errno", None) in _REFUSED_ERRNOS:
+        if (
+            isinstance(e, ConnectionRefusedError)
+            or getattr(e, "errno", None) in _REFUSED_ERRNOS
+        ):
             return TransportFault("refused", str(e))
         if getattr(e, "errno", None) in _UNREACHABLE_ERRNOS:
             return TransportFault("unreachable", str(e))
@@ -242,11 +245,18 @@ def classify(exc: BaseException) -> TransportFault | None:
     if _is("ReadError", "WriteError", "RemoteProtocolError", "CloseError"):
         return TransportFault("connection_lost", text[:200])
     for e in chain:
-        if isinstance(e, ConnectionResetError) or getattr(e, "errno", None) in _RESET_ERRNOS:
+        if (
+            isinstance(e, ConnectionResetError)
+            or getattr(e, "errno", None) in _RESET_ERRNOS
+        ):
             return TransportFault("connection_lost", str(e))
-    if _is("TimeoutException") or any(isinstance(e, (TimeoutError, asyncio.TimeoutError)) for e in chain):
+    if _is("TimeoutException") or any(
+        isinstance(e, (TimeoutError, asyncio.TimeoutError)) for e in chain
+    ):
         return TransportFault("read_timeout", text[:200])
-    if _is("TransportError", "NetworkError") or any(isinstance(e, ConnectionError) for e in chain):
+    if _is("TransportError", "NetworkError") or any(
+        isinstance(e, ConnectionError) for e in chain
+    ):
         # A connection-level error without more detail: the probe decides.
         return TransportFault("transport", text[:200])
     # An adapter's own timeout type (ProviderTimeout raised without a cause).
@@ -275,7 +285,11 @@ def _host_port(url: str) -> tuple[str, int] | None:
 
 def is_loopback(host: str) -> bool:
     h = (host or "").strip("[]").lower()
-    if h in ("localhost", "localhost.localdomain", "host.docker.internal") or h.endswith(".localhost"):
+    if h in (
+        "localhost",
+        "localhost.localdomain",
+        "host.docker.internal",
+    ) or h.endswith(".localhost"):
         return True
     try:
         return ipaddress.ip_address(h).is_loopback
@@ -304,7 +318,7 @@ def probe_target(url: str) -> tuple[str, int] | None:
             via = _host_port(proxy)
             if via is not None:
                 return via
-    except Exception:  # noqa: BLE001 - proxy discovery is best-effort
+    except (OSError, ValueError, TypeError):
         pass
     return hp
 
@@ -320,7 +334,9 @@ def local_address() -> str | None:
         return None
 
 
-def _describe_probe_error(host: str, port: int, exc: BaseException, timeout: float) -> str:
+def _describe_probe_error(
+    host: str, port: int, exc: BaseException, timeout: float
+) -> str:
     if isinstance(exc, socket.gaierror):
         return f"DNS lookup for {host} failed"
     if isinstance(exc, (asyncio.TimeoutError, TimeoutError)):
@@ -349,11 +365,13 @@ Prober = Callable[[str, int, float], Awaitable[None]]
 
 async def _tcp_probe(host: str, port: int, timeout: float) -> None:
     """Open and close a TCP connection; raise on failure."""
-    _reader, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout=timeout)
+    _reader, writer = await asyncio.wait_for(
+        asyncio.open_connection(host, port), timeout=timeout
+    )
     writer.close()
     try:
         await asyncio.wait_for(writer.wait_closed(), timeout=1.0)
-    except Exception:  # noqa: BLE001 - the connect already proved the path
+    except (OSError, asyncio.TimeoutError, RuntimeError):
         pass
 
 
@@ -380,7 +398,9 @@ class NetworkMonitor:
         self.recheck_s = recheck_s
         self.backoff_s = backoff_s or (5.0,)
         self.stall_after_s = (
-            _env_float("OLLABRIDGE_STALL_CHECK_AFTER_S", 15.0) if stall_after_s is None else stall_after_s
+            _env_float("OLLABRIDGE_STALL_CHECK_AFTER_S", 15.0)
+            if stall_after_s is None
+            else stall_after_s
         )
         self.stall_every_s = stall_every_s
         self._enabled = enabled
@@ -406,7 +426,9 @@ class NetworkMonitor:
 
     def targets(self) -> list[tuple[str, int]]:
         override = os.environ.get("OLLABRIDGE_NETWORK_PROBE_TARGETS", "").strip()
-        urls: list[str] = [u.strip() for u in override.split(",") if u.strip()] if override else []
+        urls: list[str] = (
+            [u.strip() for u in override.split(",") if u.strip()] if override else []
+        )
         if not urls and self._targets_fn is not None:
             try:
                 urls = [u for u in self._targets_fn() if u]
@@ -449,7 +471,9 @@ class NetworkMonitor:
                 return True, None
             return False, _describe_probe_error(host, port, exc, self.probe_timeout_s)
 
-    async def check(self, *, max_age: float | None = None, reason: str | None = None) -> str:
+    async def check(
+        self, *, max_age: float | None = None, reason: str | None = None
+    ) -> str:
         """Probe the configured remote providers and update the state.
 
         A check younger than *max_age* (default ``recheck_s``) is reused, and
@@ -483,9 +507,13 @@ class NetworkMonitor:
             errors = [err for _, err in results if err]
             detail = errors[0] if errors else "no remote provider answered"
             if len(targets) > 1:
-                detail += f"; none of the {len(targets)} configured remote providers answered"
+                detail += (
+                    f"; none of the {len(targets)} configured remote providers answered"
+                )
             if self._address() is None:
-                detail = "this machine has no network route (not connected to any network)"
+                detail = (
+                    "this machine has no network route (not connected to any network)"
+                )
             self._mark_offline(detail if not reason else f"{reason}: {detail}")
         return self.state
 
@@ -544,7 +572,7 @@ class NetworkMonitor:
                 await self.check(max_age=0)
         except asyncio.CancelledError:
             pass
-        except Exception as exc:  # noqa: BLE001 - a background loop must not die noisily
+        except (OSError, RuntimeError, ValueError, asyncio.TimeoutError) as exc:
             self._log.debug("network: recovery probe failed: %s", exc)
 
     # ── request-path helpers ─────────────────────────────────────────────
@@ -562,7 +590,9 @@ class NetworkMonitor:
             return int(self.backoff_s[0])
         return max(1, min(30, round(self.next_check - self._clock())))
 
-    async def guard(self, call: Callable[[], Awaitable[T]], *, url: str, label: str) -> T:
+    async def guard(
+        self, call: Callable[[], Awaitable[T]], *, url: str, label: str
+    ) -> T:
         """Run *call* (a request to *url*) under the stall watchdog.
 
         After ``stall_after_s`` without an answer the provider's address is
@@ -598,7 +628,9 @@ class NetworkMonitor:
                     if misses >= 2:
                         # Update the shared state too, so the next request fails fast.
                         await self.check(max_age=0)
-                        raise NetworkLost(f"lost the connection to {label} while waiting for its answer ({err})")
+                        raise NetworkLost(
+                            f"lost the connection to {label} while waiting for its answer ({err})"
+                        )
                 done, _ = await asyncio.wait({task}, timeout=self.stall_every_s)
             return task.result()
         except NetworkLost:
@@ -606,7 +638,7 @@ class NetworkMonitor:
         except Exception as exc:
             try:
                 exc.network_reachable = reachable  # type: ignore[attr-defined]
-            except Exception:  # noqa: BLE001 - some exception types refuse attributes
+            except (TypeError, AttributeError):
                 pass
             raise
         finally:
@@ -619,7 +651,11 @@ class NetworkMonitor:
         """JSON-friendly state for ``/health`` and the dashboard."""
 
         def _iso(ts: float | None) -> str | None:
-            return datetime.fromtimestamp(ts, tz=timezone.utc).isoformat() if ts is not None else None
+            return (
+                datetime.fromtimestamp(ts, tz=timezone.utc).isoformat()
+                if ts is not None
+                else None
+            )
 
         out: dict[str, Any] = {
             "enabled": self.enabled,

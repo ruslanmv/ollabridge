@@ -9,6 +9,7 @@ This connector translates OllaBridge chat requests into HomePilot's
 OpenAI-compatible format, enabling any OllaBridge client (including
 3D-Avatar-Chatbot) to chat with HomePilot personas seamlessly.
 """
+
 from __future__ import annotations
 
 from typing import Any
@@ -77,7 +78,7 @@ class HomePilotConnector(Connector):
         if response.status_code >= 400:
             try:
                 error_body = response.json()
-            except Exception:
+            except (ValueError, TypeError):
                 error_body = {"detail": response.text}
             return {
                 "content": "",
@@ -123,7 +124,15 @@ class HomePilotConnector(Connector):
             if isinstance(data, dict) and isinstance(data.get("data"), list):
                 return data
             return {"data": []}
-        except Exception:
+        except (
+            httpx.HTTPError,
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            RuntimeError,
+        ):
             return {"data": []}
 
     async def list_persona_models(self, *, base: str, api_key: str = "") -> list[str]:

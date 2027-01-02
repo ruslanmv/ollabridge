@@ -17,9 +17,8 @@ import logging
 import secrets
 import string
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 from ollabridge.core.settings import settings
 
@@ -52,10 +51,10 @@ class PairedDevice:
 class PairingManager:
     """Manages pairing codes and paired-device tokens."""
 
-    def __init__(self, data_dir: Optional[Path] = None) -> None:
+    def __init__(self, data_dir: Path | None = None) -> None:
         self._data_dir = data_dir or settings.DATA_DIR
         self._tokens_file = self._data_dir / "pair_tokens.json"
-        self._current_code: Optional[PairingCode] = None
+        self._current_code: PairingCode | None = None
         self._devices: dict[str, PairedDevice] = {}
         self._load()
 
@@ -66,17 +65,22 @@ class PairingManager:
     def generate_code(self) -> PairingCode:
         """Generate (or refresh) the pairing code displayed in the console."""
         charset = string.digits
-        code = "".join(secrets.choice(charset) for _ in range(settings.PAIRING_CODE_LENGTH))
+        code = "".join(
+            secrets.choice(charset) for _ in range(settings.PAIRING_CODE_LENGTH)
+        )
         self._current_code = PairingCode(
             code=code,
             created_at=time.time(),
             ttl=settings.PAIRING_CODE_TTL_SECONDS,
         )
-        log.info("New pairing code generated (expires in %ds)", settings.PAIRING_CODE_TTL_SECONDS)
+        log.info(
+            "New pairing code generated (expires in %ds)",
+            settings.PAIRING_CODE_TTL_SECONDS,
+        )
         return self._current_code
 
     @property
-    def current_code(self) -> Optional[PairingCode]:
+    def current_code(self) -> PairingCode | None:
         if self._current_code and self._current_code.expired:
             self._current_code = None
         return self._current_code
@@ -85,7 +89,7 @@ class PairingManager:
     # Pairing exchange
     # ------------------------------------------------------------------
 
-    def exchange(self, code: str, label: str = "device") -> Optional[str]:
+    def exchange(self, code: str, label: str = "device") -> str | None:
         """Exchange a valid pairing code for a persistent bearer token.
 
         Returns the raw token string on success, or None on failure.
@@ -121,7 +125,7 @@ class PairingManager:
         h = self._hash(raw_token)
         return any(d.token_hash == h for d in self._devices.values())
 
-    def get_device_for_token(self, raw_token: str) -> Optional[str]:
+    def get_device_for_token(self, raw_token: str) -> str | None:
         """Return the device_id for a valid paired token, or None."""
         h = self._hash(raw_token)
         for d in self._devices.values():
@@ -184,7 +188,7 @@ class PairingManager:
                     token_hash=info["token_hash"],
                     paired_at=info.get("paired_at", 0),
                 )
-        except Exception as e:
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
             log.warning("Failed to load pair tokens: %s", e)
 
     @staticmethod

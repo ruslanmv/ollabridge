@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import datetime as dt
 from enum import Enum
-from typing import Optional
 
 from pydantic import BaseModel, Field
 
@@ -51,11 +50,11 @@ class ProviderConfig(BaseModel):
     base_url: str = ""
     # Environment variable that, when set, replaces ``base_url``. For providers
     # whose address belongs to the operator (a self-hosted cluster).
-    base_url_env: Optional[str] = None
-    credential_env: Optional[str] = None
+    base_url_env: str | None = None
+    credential_env: str | None = None
     # Per-request timeout in seconds; ``None`` keeps the adapter default
     # (120 s). Slow CPU backends need longer.
-    timeout_s: Optional[float] = None
+    timeout_s: float | None = None
     tags: list[str] = Field(default_factory=list)
     # Concrete model ids this provider is known to serve. When a request names
     # one of these, the router sends it here instead of guessing from the id's
@@ -67,22 +66,24 @@ class ProviderConfig(BaseModel):
     # --- Optional endpoint/behavior overrides (additive) ----------------------
     # Consumed by the generic Open WebUI-compatible adapter; ignored by every
     # existing adapter, so these defaults preserve current behavior exactly.
-    models_path: str = "/v1/models"          # preferred OpenAI-compat listing path
+    models_path: str = "/v1/models"  # preferred OpenAI-compat listing path
     chat_path: str = "/v1/chat/completions"  # preferred OpenAI-compat chat path
-    fallback_models_path: Optional[str] = None   # tried on a 404 from the preferred path
-    fallback_chat_path: Optional[str] = None
-    model_prefix: Optional[str] = None       # local namespace, e.g. "openwebui" → openwebui/<id>
-    dynamic_models: bool = False             # discover models at runtime instead of a static list
-    fail_closed: bool = False                # explicit model errors instead of silently rerouting
+    fallback_models_path: str | None = None  # tried on a 404 from the preferred path
+    fallback_chat_path: str | None = None
+    model_prefix: str | None = (
+        None  # local namespace, e.g. "openwebui" → openwebui/<id>
+    )
+    dynamic_models: bool = False  # discover models at runtime instead of a static list
+    fail_closed: bool = False  # explicit model errors instead of silently rerouting
     supports_streaming: bool = False
-    auth_header: str = "authorization"       # "authorization" (Bearer) or "x-api-key"
+    auth_header: str = "authorization"  # "authorization" (Bearer) or "x-api-key"
     # Optional non-interactive auth strategy (never the interactive browser flow):
     #   "api_key" (default) | "bearer" | "oauth2_client_credentials".
     auth_strategy: str = "api_key"
-    token_url: Optional[str] = None          # OAuth2 token endpoint (client_credentials)
-    client_id: Optional[str] = None          # OAuth2 client id (secret is the provider key)
-    oauth_scope: Optional[str] = None
-    oauth_audience: Optional[str] = None
+    token_url: str | None = None  # OAuth2 token endpoint (client_credentials)
+    client_id: str | None = None  # OAuth2 client id (secret is the provider key)
+    oauth_scope: str | None = None
+    oauth_audience: str | None = None
 
 
 class ProviderState(BaseModel):
@@ -90,19 +91,19 @@ class ProviderState(BaseModel):
 
     provider_id: str
     health: HealthStatus = HealthStatus.UNKNOWN
-    last_check: Optional[dt.datetime] = None
-    last_error: Optional[str] = None
+    last_check: dt.datetime | None = None
+    last_error: str | None = None
     consecutive_failures: int = 0
     avg_latency_ms: float = 0.0
     request_count: int = 0
     token_count: int = 0
 
     # Quota tracking (monthly)
-    monthly_token_budget: int = 0       # 0 = unlimited
-    monthly_request_budget: int = 0     # 0 = unlimited
+    monthly_token_budget: int = 0  # 0 = unlimited
+    monthly_request_budget: int = 0  # 0 = unlimited
     monthly_tokens_used: int = 0
     monthly_requests_used: int = 0
-    budget_reset_at: Optional[dt.datetime] = None
+    budget_reset_at: dt.datetime | None = None
 
     @property
     def token_usage_ratio(self) -> float:
@@ -118,11 +119,15 @@ class ProviderState(BaseModel):
 
     @property
     def is_quota_exhausted(self) -> bool:
-        if self.monthly_token_budget > 0 and self.monthly_tokens_used >= self.monthly_token_budget:
+        if (
+            self.monthly_token_budget > 0
+            and self.monthly_tokens_used >= self.monthly_token_budget
+        ):
             return True
-        if self.monthly_request_budget > 0 and self.monthly_requests_used >= self.monthly_request_budget:
-            return True
-        return False
+        return bool(
+            self.monthly_request_budget > 0
+            and self.monthly_requests_used >= self.monthly_request_budget
+        )
 
 
 class AliasCandidate(BaseModel):

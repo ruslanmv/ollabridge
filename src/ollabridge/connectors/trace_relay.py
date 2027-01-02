@@ -12,10 +12,11 @@ Flow:
   3D-Avatar-Chatbot  ──POST /v1/traces──>  OllaBridge  ──POST /api/spatial/traces──>  HomePilot
        (client)                              (relay)                                   (storage)
 """
+
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import httpx
 
@@ -46,8 +47,8 @@ class TraceRelay:
         self._base = homepilot_base.rstrip("/")
         self._api_key = api_key
 
-    def _headers(self) -> Dict[str, str]:
-        headers: Dict[str, str] = {
+    def _headers(self) -> dict[str, str]:
+        headers: dict[str, str] = {
             "Content-Type": "application/json",
             "Accept": "application/json",
         }
@@ -60,9 +61,9 @@ class TraceRelay:
         self,
         trace_id: str,
         persona_id: str,
-        events: List[Dict[str, Any]],
+        events: list[dict[str, Any]],
         flushed_at: str = "",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Forward a batch of trace events to HomePilot.
 
@@ -89,6 +90,7 @@ class TraceRelay:
 
         # Retry with exponential back-off (matches project convention)
         import asyncio
+
         max_retries = 4
         base_delay = 2.0
 
@@ -103,13 +105,16 @@ class TraceRelay:
                     result = resp.json()
                     log.info(
                         "[TraceRelay] Relayed %d events (trace=%s) → %s",
-                        len(events), trace_id[:8], result,
+                        len(events),
+                        trace_id[:8],
+                        result,
                     )
                     return {"relayed": True, **result}
                 else:
                     log.warning(
                         "[TraceRelay] HTTP %d from HomePilot: %s",
-                        resp.status_code, resp.text[:200],
+                        resp.status_code,
+                        resp.text[:200],
                     )
                     if resp.status_code < 500:
                         # Client error, don't retry
@@ -119,14 +124,20 @@ class TraceRelay:
                             "detail": resp.text[:200],
                         }
 
-            except (httpx.ConnectError, httpx.TimeoutException, httpx.NetworkError) as exc:
+            except (
+                httpx.ConnectError,
+                httpx.TimeoutException,
+                httpx.NetworkError,
+            ) as exc:
                 log.warning(
                     "[TraceRelay] Network error (attempt %d/%d): %s",
-                    attempt + 1, max_retries, exc,
+                    attempt + 1,
+                    max_retries,
+                    exc,
                 )
 
             if attempt < max_retries - 1:
-                delay = base_delay * (2 ** attempt)
+                delay = base_delay * (2**attempt)
                 await asyncio.sleep(delay)
 
         return {"relayed": False, "error": "max_retries_exceeded"}
@@ -136,7 +147,7 @@ class TraceRelay:
         persona_id: str,
         limit: int = 5,
         min_importance: float = 0.0,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         Fetch consolidated spatial episodes from HomePilot.
 
@@ -153,9 +164,7 @@ class TraceRelay:
         }
 
         try:
-            resp = await self._client.get(
-                url, params=params, headers=self._headers()
-            )
+            resp = await self._client.get(url, params=params, headers=self._headers())
             if resp.status_code == 200:
                 return resp.json()
         except (httpx.ConnectError, httpx.TimeoutException) as exc:

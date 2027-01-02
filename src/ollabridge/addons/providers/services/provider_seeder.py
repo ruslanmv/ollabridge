@@ -11,24 +11,26 @@ import logging
 import os
 from pathlib import Path
 
-from ollabridge.addons.providers.models import ProviderConfig
+from ollabridge.addons.providers.adapters.deepseek import DeepSeekAdapter
+
+# Adapter imports
+from ollabridge.addons.providers.adapters.gemini import GeminiAdapter
+from ollabridge.addons.providers.adapters.groq import GroqAdapter
+from ollabridge.addons.providers.adapters.huggingface import HuggingFaceAdapter
+from ollabridge.addons.providers.adapters.ollama_bridge import OllamaBridgeAdapter
+from ollabridge.addons.providers.adapters.open_webui import OpenWebUIAdapter
+from ollabridge.addons.providers.adapters.openai_compatible import (
+    OpenAICompatibleAdapter,
+)
+from ollabridge.addons.providers.adapters.openrouter import OpenRouterAdapter
 from ollabridge.addons.providers.base import BaseProviderAdapter
+from ollabridge.addons.providers.models import ProviderConfig
 from ollabridge.addons.providers.registry import ProviderRegistry
 from ollabridge.addons.providers.router import ProviderRouter
 from ollabridge.addons.providers.services.provider_loader import (
     load_aliases,
     load_provider_seed,
 )
-
-# Adapter imports
-from ollabridge.addons.providers.adapters.gemini import GeminiAdapter
-from ollabridge.addons.providers.adapters.groq import GroqAdapter
-from ollabridge.addons.providers.adapters.deepseek import DeepSeekAdapter
-from ollabridge.addons.providers.adapters.openrouter import OpenRouterAdapter
-from ollabridge.addons.providers.adapters.huggingface import HuggingFaceAdapter
-from ollabridge.addons.providers.adapters.ollama_bridge import OllamaBridgeAdapter
-from ollabridge.addons.providers.adapters.openai_compatible import OpenAICompatibleAdapter
-from ollabridge.addons.providers.adapters.open_webui import OpenWebUIAdapter
 
 logger = logging.getLogger(__name__)
 
@@ -117,8 +119,13 @@ def _create_adapter(config: ProviderConfig) -> BaseProviderAdapter | None:
         )
 
     base_url = _base_url(config)
-    if config.timeout_s and "timeout" in inspect.signature(adapter_cls.__init__).parameters:
-        return adapter_cls(base_url=base_url, api_key=api_key, timeout=float(config.timeout_s))
+    if (
+        config.timeout_s
+        and "timeout" in inspect.signature(adapter_cls.__init__).parameters
+    ):
+        return adapter_cls(
+            base_url=base_url, api_key=api_key, timeout=float(config.timeout_s)
+        )
     return adapter_cls(base_url=base_url, api_key=api_key)
 
 
@@ -139,7 +146,8 @@ def _base_url(config: ProviderConfig) -> str:
         if not config.base_url:
             logger.info(
                 "Provider %s has no base URL — set %s or add it under Sources",
-                config.id, config.base_url_env,
+                config.id,
+                config.base_url_env,
             )
     return config.base_url
 

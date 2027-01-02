@@ -10,10 +10,14 @@ import json
 import sys
 from typing import Any
 
-from ollabridge.mcp.tools import tool_specs, handle_tool
+import httpx
+
+from ollabridge.mcp.tools import handle_tool, tool_specs
 
 
-def _rpc_result(rpc_id: Any, content_text: str, *, is_error: bool = False) -> dict[str, Any]:
+def _rpc_result(
+    rpc_id: Any, content_text: str, *, is_error: bool = False
+) -> dict[str, Any]:
     return {
         "jsonrpc": "2.0",
         "id": rpc_id,
@@ -53,7 +57,16 @@ async def _handle(msg: dict[str, Any]) -> dict[str, Any]:
         try:
             out = await handle_tool(str(name), dict(args))
             return _rpc_result(rpc_id, out)
-        except Exception as e:
+        except (
+            httpx.HTTPError,
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            RuntimeError,
+            LookupError,
+        ) as e:
             return _rpc_result(rpc_id, f"error: {e}", is_error=True)
 
     return _rpc_error(rpc_id, -32601, f"unknown method: {method}")
@@ -64,8 +77,15 @@ async def run_stdio() -> None:
     protocol = asyncio.StreamReaderProtocol(reader)
     await asyncio.get_running_loop().connect_read_pipe(lambda: protocol, sys.stdin)
 
-    writer_transport, writer_protocol = await asyncio.get_running_loop().connect_write_pipe(asyncio.streams.FlowControlMixin, sys.stdout)
-    writer = asyncio.StreamWriter(writer_transport, writer_protocol, reader, asyncio.get_running_loop())
+    (
+        writer_transport,
+        writer_protocol,
+    ) = await asyncio.get_running_loop().connect_write_pipe(
+        asyncio.streams.FlowControlMixin, sys.stdout
+    )
+    writer = asyncio.StreamWriter(
+        writer_transport, writer_protocol, reader, asyncio.get_running_loop()
+    )
 
     while True:
         line = await reader.readline()
@@ -73,7 +93,7 @@ async def run_stdio() -> None:
             break
         try:
             msg = json.loads(line.decode("utf-8"))
-        except Exception:
+        except (ValueError, TypeError):
             continue
 
         res = await _handle(msg)

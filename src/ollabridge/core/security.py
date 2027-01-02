@@ -3,9 +3,9 @@ from __future__ import annotations
 import random
 
 from fastapi import Depends, Header, HTTPException, Request
+
 from ollabridge.core.logsetup.request_facts import note as note_request
 from ollabridge.core.settings import settings
-
 
 # ---------------------------------------------------------------------------
 # Module-level reference to PairingManager (set at startup when mode=pairing)
@@ -47,7 +47,7 @@ def _effective_auth_mode() -> str:
         from ollabridge.core import runtime_settings as rts
 
         return rts.effective_auth_mode()
-    except Exception:
+    except (ImportError, OSError, ValueError, AttributeError):
         return (settings.AUTH_MODE or "required").lower().strip()
 
 
@@ -124,7 +124,9 @@ def require_api_key(
         if _is_loopback(request):
             return LOCAL_TRUST
         note_request(reason=_refusal_reason(mode, key))
-        raise HTTPException(status_code=401, detail="Invalid or missing API key / pairing token")
+        raise HTTPException(
+            status_code=401, detail="Invalid or missing API key / pairing token"
+        )
 
     # ── required mode (default) ────────────────────────────────────────
     if not _static_key_ok(key, request):
@@ -156,4 +158,3 @@ def require_admin(principal: str = Depends(require_api_key)) -> str:
     if not is_admin_principal(principal):
         raise HTTPException(status_code=403, detail="Admin credentials required")
     return principal
-

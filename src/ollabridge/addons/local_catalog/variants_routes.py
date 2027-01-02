@@ -10,8 +10,6 @@ Backend for the "Build a model" wizard. See ``variants.py`` for the rules.
 
 from __future__ import annotations
 
-from typing import Optional
-
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
@@ -25,7 +23,7 @@ class CreateRequest(BaseModel):
     source: str = Field(min_length=1, max_length=200)
     context: int = Field(ge=variants.MIN_CONTEXT, le=1_048_576)
     # Left out: the name is made from the source and the size, e.g. ``my-model-6k``.
-    name: Optional[str] = Field(default=None, max_length=120)
+    name: str | None = Field(default=None, max_length=120)
 
 
 class TestRequest(BaseModel):

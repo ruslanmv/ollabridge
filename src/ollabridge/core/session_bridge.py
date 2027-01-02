@@ -15,9 +15,8 @@ import json
 import logging
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 from ollabridge.core.settings import settings
 
@@ -51,7 +50,7 @@ class BridgeSession:
         }
 
     @classmethod
-    def from_dict(cls, d: dict) -> "BridgeSession":
+    def from_dict(cls, d: dict) -> BridgeSession:
         return cls(
             device_id=d["device_id"],
             model=d["model"],
@@ -73,7 +72,7 @@ class SessionBridge:
     the same HomePilot conversation after reconnect.
     """
 
-    def __init__(self, data_dir: Optional[Path] = None) -> None:
+    def __init__(self, data_dir: Path | None = None) -> None:
         self._data_dir = data_dir or settings.DATA_DIR
         self._store_file = self._data_dir / "sessions.json"
         self._sessions: dict[str, BridgeSession] = {}
@@ -83,7 +82,7 @@ class SessionBridge:
     # Public API
     # ------------------------------------------------------------------
 
-    def get_session(self, device_id: str, model: str) -> Optional[BridgeSession]:
+    def get_session(self, device_id: str, model: str) -> BridgeSession | None:
         """Look up an existing session for this device + model pair."""
         key = _session_key(device_id, model)
         sess = self._sessions.get(key)
@@ -100,7 +99,7 @@ class SessionBridge:
         device_id: str,
         model: str,
         homepilot_conversation_id: str,
-        bridge_session_id: Optional[str] = None,
+        bridge_session_id: str | None = None,
     ) -> BridgeSession:
         """Create or update a session mapping."""
         key = _session_key(device_id, model)
@@ -154,5 +153,5 @@ class SessionBridge:
                     key = _session_key(sess.device_id, sess.model)
                     self._sessions[key] = sess
             log.info("Loaded %d bridge session(s)", len(self._sessions))
-        except Exception as e:
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
             log.warning("Failed to load bridge sessions: %s", e)

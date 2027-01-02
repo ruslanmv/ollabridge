@@ -17,6 +17,7 @@ from __future__ import annotations
 import os
 import time
 
+import httpx
 import typer
 from rich.console import Console
 from rich.panel import Panel
@@ -68,7 +69,15 @@ def login(
     try:
         try:
             start = client.device_start()
-        except Exception as exc:
+        except (
+            httpx.HTTPError,
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            RuntimeError,
+        ) as exc:
             console.print(
                 f"[red]Could not reach OllaBridge Cloud at {cloud_url}:[/red] {exc}"
             )
@@ -92,7 +101,15 @@ def login(
         while time.time() < deadline:
             try:
                 poll = client.device_poll(start.device_code)
-            except Exception as exc:
+            except (
+                httpx.HTTPError,
+                OSError,
+                ValueError,
+                TypeError,
+                KeyError,
+                AttributeError,
+                RuntimeError,
+            ) as exc:
                 console.print(
                     f"[yellow]Poll error (will retry): {type(exc).__name__}[/yellow]"
                 )

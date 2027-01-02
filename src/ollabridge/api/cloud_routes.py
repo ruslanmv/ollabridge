@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
@@ -22,7 +23,9 @@ log = logging.getLogger("ollabridge.cloud")
 from ollabridge.core.security import require_admin
 
 # Every route here changes or reveals the cloud link: admin credentials only.
-router = APIRouter(prefix="/admin/cloud", tags=["cloud"], dependencies=[Depends(require_admin)])
+router = APIRouter(
+    prefix="/admin/cloud", tags=["cloud"], dependencies=[Depends(require_admin)]
+)
 
 
 # ── Request / Response Models ────────────────────────────────────────
@@ -70,7 +73,15 @@ async def cloud_pair_start(request: Request, body: CloudPairStartRequest):
             "verification_url": result.verification_url,
             "expires_in": result.expires_in,
         }
-    except Exception as exc:
+    except (
+        httpx.HTTPError,
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        RuntimeError,
+    ) as exc:
         raise HTTPException(502, f"Failed to start pairing: {exc}")
 
 
@@ -86,7 +97,7 @@ async def cloud_pair_poll(request: Request):
         return resp
     except ValueError as exc:
         raise HTTPException(400, str(exc))
-    except Exception as exc:
+    except (httpx.HTTPError, OSError, RuntimeError, KeyError, TypeError) as exc:
         raise HTTPException(502, f"Poll failed: {exc}")
 
 
@@ -97,7 +108,15 @@ async def cloud_connect(request: Request, body: CloudConnectRequest):
     try:
         await mgr.connect(body.cloud_url, body.device_token, body.device_id)
         return {"ok": True, "state": mgr.status.state.value}
-    except Exception as exc:
+    except (
+        httpx.HTTPError,
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        RuntimeError,
+    ) as exc:
         raise HTTPException(502, f"Connection failed: {exc}")
 
 
@@ -138,5 +157,6 @@ async def cloud_huggingface_status(request: Request):
     if creds is None:
         return hf_cloud_link.not_paired()
     return await hf_cloud_link.fetch_status(
-        cloud_url=creds.cloud_url, device_token=creds.device_token,
+        cloud_url=creds.cloud_url,
+        device_token=creds.device_token,
     )

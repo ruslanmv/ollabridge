@@ -14,7 +14,7 @@ an older cloud that lacks the endpoint only delays the upload.
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, Optional
+from typing import Any
 
 import httpx
 
@@ -36,18 +36,21 @@ def sync_allowed() -> tuple[bool, str]:
     if not config.enabled:
         return False, "cloud sync is disabled"
     if not config.usage_metadata:
-        return False, "usage_metadata sync is off (ollabridge sync config usage_metadata true)"
+        return (
+            False,
+            "usage_metadata sync is off (ollabridge sync config usage_metadata true)",
+        )
     if load_cloud_device_credentials() is None:
         return False, "device is not paired (ollabridge login)"
     return True, "ok"
 
 
 async def sync_once(
-    store: Optional[UsageStore] = None,
+    store: UsageStore | None = None,
     *,
-    client: Optional[httpx.AsyncClient] = None,
+    client: httpx.AsyncClient | None = None,
     max_batches: int = 20,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Upload pending events. Returns a summary; never raises on network errors."""
     allowed, reason = sync_allowed()
     if not allowed:
@@ -72,14 +75,30 @@ async def sync_once(
                     headers={"Authorization": f"Bearer {creds.device_token}"},
                 )
             except httpx.HTTPError as exc:
-                return {"synced": synced, "rejected": rejected, "error": type(exc).__name__}
+                return {
+                    "synced": synced,
+                    "rejected": rejected,
+                    "error": type(exc).__name__,
+                }
             if response.status_code != 200:
                 # 404 = a cloud without the ledger; 5xx = try again later.
-                return {"synced": synced, "rejected": rejected, "error": f"http_{response.status_code}"}
+                return {
+                    "synced": synced,
+                    "rejected": rejected,
+                    "error": f"http_{response.status_code}",
+                }
 
             results = response.json().get("results") or []
-            done = [r["event_id"] for r in results if r.get("status") in _ACKNOWLEDGED and r.get("event_id")]
-            refused = [r["event_id"] for r in results if r.get("status") == "rejected" and r.get("event_id")]
+            done = [
+                r["event_id"]
+                for r in results
+                if r.get("status") in _ACKNOWLEDGED and r.get("event_id")
+            ]
+            refused = [
+                r["event_id"]
+                for r in results
+                if r.get("status") == "rejected" and r.get("event_id")
+            ]
             store.mark_synced(done, "synced")
             store.mark_synced(refused, "rejected")
             synced += len(done)
@@ -102,5 +121,5 @@ async def run_forever(interval_seconds: float = 60.0) -> None:
             result = await sync_once()
             if result.get("synced") or result.get("error"):
                 log.debug("usage sync: %s", result)
-        except Exception:  # noqa: BLE001 — the loop must survive anything
+        except Exception:
             log.debug("usage sync failed", exc_info=True)

@@ -114,7 +114,9 @@ class UvicornFilter(logging.Filter):
         self.started = started
 
     def filter(self, record: logging.LogRecord) -> bool:
-        if not record.name.startswith("uvicorn") or getattr(record, _HANDLED_ATTR, False):
+        if not record.name.startswith("uvicorn") or getattr(
+            record, _HANDLED_ATTR, False
+        ):
             return True
         setattr(record, _HANDLED_ATTR, True)
         msg = record.msg
@@ -131,7 +133,9 @@ class UvicornFilter(logging.Filter):
                 record.method, record.path, record.status = method, path, status
                 record.http_version = http_version
                 record.client = client
-                setattr(record, TEXT_HIDE_ATTR, ("method", "path", "status", "http_version"))
+                setattr(
+                    record, TEXT_HIDE_ATTR, ("method", "path", "status", "http_version")
+                )
                 try:
                     _set_level(record, _status_level(int(status)))
                 except (TypeError, ValueError):
@@ -153,7 +157,11 @@ class UvicornFilter(logging.Filter):
                 record.msg, record.args = "Ready in %s", (elapsed,)
         elif msg in (_WS_ACCEPTED, _WS_403, _WS_STATUS) and len(args) >= 2:
             client, path = args[0], args[1]
-            status = 403 if msg == _WS_403 else (args[2] if msg == _WS_STATUS and len(args) > 2 else None)
+            status = (
+                403
+                if msg == _WS_403
+                else (args[2] if msg == _WS_STATUS and len(args) > 2 else None)
+            )
             record.client, record.path = client, path
             setattr(record, COMPONENT_ATTR, "http")
             setattr(record, TEXT_HIDE_ATTR, ("path", "status"))

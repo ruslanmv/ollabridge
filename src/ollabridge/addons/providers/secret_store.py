@@ -33,7 +33,6 @@ import logging
 import os
 import stat
 from pathlib import Path
-from typing import Optional
 
 from ollabridge.core import paths
 
@@ -75,7 +74,9 @@ class SecretStore:
         secret: str | None = None,
     ) -> None:
         self.path = Path(path).expanduser() if path else _default_store_path()
-        self._secret = secret if secret is not None else os.environ.get("OLLA_SECRET", "")
+        self._secret = (
+            secret if secret is not None else os.environ.get("OLLA_SECRET", "")
+        )
         self._fernet = self._init_fernet()
         self._data: dict[str, str] = {}
         self._load()
@@ -115,7 +116,8 @@ class SecretStore:
         if raw.get("version") != _VERSION:
             logger.warning(
                 "SecretStore: unsupported version %s in %s — starting empty",
-                raw.get("version"), self.path,
+                raw.get("version"),
+                self.path,
             )
             self._data = {}
             return
@@ -125,11 +127,15 @@ class SecretStore:
             self._data = dict(tokens)
             return
 
+        from cryptography.fernet import InvalidToken
+
         decrypted: dict[str, str] = {}
         for key, ciphertext in tokens.items():
             try:
-                decrypted[key] = self._fernet.decrypt(ciphertext.encode("utf-8")).decode("utf-8")
-            except Exception:
+                decrypted[key] = self._fernet.decrypt(
+                    ciphertext.encode("utf-8")
+                ).decode("utf-8")
+            except (InvalidToken, ValueError, TypeError, AttributeError):
                 logger.warning(
                     "SecretStore: could not decrypt %s — wrong OLLA_SECRET? "
                     "Dropping the entry.",
@@ -155,7 +161,7 @@ class SecretStore:
 
     # ── Public API ─────────────────────────────────────────
 
-    def get(self, key: str) -> Optional[str]:
+    def get(self, key: str) -> str | None:
         return self._data.get(key)
 
     def set(self, key: str, value: str) -> None:

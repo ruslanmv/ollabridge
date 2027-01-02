@@ -109,7 +109,11 @@ class LevelResult:
 
     @property
     def error_rate(self) -> float:
-        return (len(self.samples) - len(self.ok_samples)) / len(self.samples) if self.samples else 0.0
+        return (
+            (len(self.samples) - len(self.ok_samples)) / len(self.samples)
+            if self.samples
+            else 0.0
+        )
 
     @property
     def clean(self) -> bool:
@@ -119,7 +123,9 @@ class LevelResult:
     @property
     def throughput(self) -> float:
         """Successful operations per second of wall time."""
-        return len(self.ok_samples) / self.wall_seconds if self.wall_seconds > 0 else 0.0
+        return (
+            len(self.ok_samples) / self.wall_seconds if self.wall_seconds > 0 else 0.0
+        )
 
     def latency(self, q: float) -> float | None:
         return percentile([s.seconds for s in self.ok_samples], q)
@@ -139,7 +145,9 @@ class LevelResult:
             "per_minute": round(self.throughput * 60, 1),
             "wall_s": _r(self.wall_seconds, 2),
             "stopped": self.stopped,
-            "first_error": next((s.detail for s in self.samples if not s.ok and s.detail), ""),
+            "first_error": next(
+                (s.detail for s in self.samples if not s.ok and s.detail), ""
+            ),
         }
 
 

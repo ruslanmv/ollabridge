@@ -27,8 +27,8 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import Callable, Iterable
 
 from ollabridge.addons.local_catalog.schemas import (
     LocalModel,
@@ -50,25 +50,44 @@ class _Weights:
     recency: float
     pin: float
 
-    def normalised(self) -> "_Weights":
-        total = self.health + self.latency + self.size + self.capability + self.recency + self.pin
+    def normalised(self) -> _Weights:
+        total = (
+            self.health
+            + self.latency
+            + self.size
+            + self.capability
+            + self.recency
+            + self.pin
+        )
         if total <= 0:
             raise ValueError("Weights must sum > 0")
         f = 1.0 / total
         return _Weights(
-            self.health * f, self.latency * f, self.size * f,
-            self.capability * f, self.recency * f, self.pin * f,
+            self.health * f,
+            self.latency * f,
+            self.size * f,
+            self.capability * f,
+            self.recency * f,
+            self.pin * f,
         )
 
 
 _PROFILES: dict[LocalScoringProfile, _Weights] = {
     LocalScoringProfile.DEFAULT: _Weights(
-        health=0.30, latency=0.25, size=0.15,
-        capability=0.15, recency=0.10, pin=0.05,
+        health=0.30,
+        latency=0.25,
+        size=0.15,
+        capability=0.15,
+        recency=0.10,
+        pin=0.05,
     ).normalised(),
     LocalScoringProfile.PRIVACY: _Weights(
-        health=0.30, latency=0.20, size=0.30,
-        capability=0.10, recency=0.00, pin=0.10,
+        health=0.30,
+        latency=0.20,
+        size=0.30,
+        capability=0.10,
+        recency=0.00,
+        pin=0.10,
     ).normalised(),
 }
 
@@ -118,17 +137,17 @@ def _size_score(m: LocalModel) -> float:
     p = m.parameter_count or 0
     if p == 0:
         return 0.5
-    if p < 1_500:        # <1.5B
+    if p < 1_500:  # <1.5B
         return 0.4
-    if p < 4_000:        # 1.5B–4B
+    if p < 4_000:  # 1.5B–4B
         return 0.8
-    if p < 12_000:       # 4B–12B  (sweet spot)
+    if p < 12_000:  # 4B–12B  (sweet spot)
         return 1.0
-    if p < 30_000:       # 12B–30B
+    if p < 30_000:  # 12B–30B
         return 0.9
-    if p < 80_000:       # 30B–80B
+    if p < 80_000:  # 30B–80B
         return 0.5
-    return 0.2           # 80B+ — rare on local
+    return 0.2  # 80B+ — rare on local
 
 
 def _capability_score(m: LocalModel) -> float:
@@ -199,12 +218,12 @@ def score_models(
     scored: list[tuple[LocalModel, float]] = []
     for m in models:
         score = (
-            weights.health     * _health_score(m)
-            + weights.latency  * _latency_score(m)
-            + weights.size     * _size_score(m)
+            weights.health * _health_score(m)
+            + weights.latency * _latency_score(m)
+            + weights.size * _size_score(m)
             + weights.capability * _capability_score(m)
-            + weights.recency  * _recency_score(m, now=now)
-            + weights.pin      * _pin_score(m)
+            + weights.recency * _recency_score(m, now=now)
+            + weights.pin * _pin_score(m)
         )
         scored.append((m, round(score, 6)))
 
