@@ -107,7 +107,11 @@ class _Target:
     def _redact(self, text: str | None) -> str:
         out = text or ""
         for value in self._headers.values():
-            secret = value.split(" ", 1)[-1] if value.lower().startswith("bearer ") else value
+            secret = (
+                value.split(" ", 1)[-1]
+                if value.lower().startswith("bearer ")
+                else value
+            )
             if len(secret) >= 6:
                 out = out.replace(secret, "***")
         return out
@@ -121,15 +125,28 @@ class _Target:
             outcome = NETWORK
         else:
             outcome = PROTOCOL_ERROR
-        detail = fault.describe(self._host) if fault is not None else f"{type(exc).__name__}: {exc}"
+        detail = (
+            fault.describe(self._host)
+            if fault is not None
+            else f"{type(exc).__name__}: {exc}"
+        )
         if outcome == TIMEOUT:
             detail += f" (limit {self.timeout:g} s)"
-        return Sample(outcome, time.perf_counter() - started, detail=self._redact(detail), accepted_requests=0)
+        return Sample(
+            outcome,
+            time.perf_counter() - started,
+            detail=self._redact(detail),
+            accepted_requests=0,
+        )
 
-    def _from_response(self, status: int, headers: Mapping[str, str], body: str, seconds: float) -> Sample:
+    def _from_response(
+        self, status: int, headers: Mapping[str, str], body: str, seconds: float
+    ) -> Sample:
         limits = rate_headers(headers)
         if 200 <= status < 300:
-            return Sample(OK, seconds, status=status, limits=limits, accepted_requests=1)
+            return Sample(
+                OK, seconds, status=status, limits=limits, accepted_requests=1
+            )
         reason = upstream_reason(self._redact(body)) or ""
         if is_rate_limit(status, body):
             return Sample(
@@ -186,7 +203,12 @@ class ChatTarget(_Target):
         self._stream_usage = True
 
     def describe(self) -> dict[str, Any]:
-        return {"kind": self.kind, "url": display_url(self.url), "model": self.model, "timeout_s": self.timeout}
+        return {
+            "kind": self.kind,
+            "url": display_url(self.url),
+            "model": self.model,
+            "timeout_s": self.timeout,
+        }
 
     def _payload(self, prompt: str | None, max_tokens: int | None) -> dict[str, Any]:
         return {
@@ -196,11 +218,17 @@ class ChatTarget(_Target):
         }
 
     async def call(
-        self, *, prompt: str | None = None, max_tokens: int | None = None, stream: bool = False
+        self,
+        *,
+        prompt: str | None = None,
+        max_tokens: int | None = None,
+        stream: bool = False,
     ) -> Sample:
         started = time.perf_counter()
         try:
-            sample = await (self._streamed if stream else self._plain)(prompt, max_tokens, started)
+            sample = await (self._streamed if stream else self._plain)(
+                prompt, max_tokens, started
+            )
             if (
                 sample.outcome == HTTP_ERROR
                 and sample.status == 400
@@ -208,7 +236,9 @@ class ChatTarget(_Target):
                 and self._tokens_key == "max_tokens"
             ):
                 self._tokens_key = "max_completion_tokens"
-                again = await (self._streamed if stream else self._plain)(prompt, max_tokens, time.perf_counter())
+                again = await (self._streamed if stream else self._plain)(
+                    prompt, max_tokens, time.perf_counter()
+                )
                 again.http_requests += sample.http_requests
                 again.accepted_requests += sample.accepted_requests
                 return again
@@ -216,9 +246,13 @@ class ChatTarget(_Target):
         except Exception as exc:  # noqa: BLE001 - every failure becomes a sample
             return self._failure(exc, started)
 
-    async def _plain(self, prompt: str | None, max_tokens: int | None, started: float) -> Sample:
+    async def _plain(
+        self, prompt: str | None, max_tokens: int | None, started: float
+    ) -> Sample:
         resp = await self.http.post(self.url, json=self._payload(prompt, max_tokens))
-        sample = self._from_response(resp.status_code, resp.headers, resp.text, time.perf_counter() - started)
+        sample = self._from_response(
+            resp.status_code, resp.headers, resp.text, time.perf_counter() - started
+        )
         if sample.ok:
             try:
                 usage = (resp.json() or {}).get("usage") or {}
@@ -228,20 +262,30 @@ class ChatTarget(_Target):
             sample.tokens_out = usage.get("completion_tokens")
         return sample
 
-    async def _streamed(self, prompt: str | None, max_tokens: int | None, started: float) -> Sample:
+    async def _streamed(
+        self, prompt: str | None, max_tokens: int | None, started: float
+    ) -> Sample:
         payload = {**self._payload(prompt, max_tokens), "stream": True}
         if self._stream_usage:
             payload["stream_options"] = {"include_usage": True}
         async with self.http.stream("POST", self.url, json=payload) as resp:
             if resp.status_code != 200:
                 body = (await resp.aread()).decode("utf-8", "replace")
-                if resp.status_code == 400 and "stream_options" in body and self._stream_usage:
+                if (
+                    resp.status_code == 400
+                    and "stream_options" in body
+                    and self._stream_usage
+                ):
                     self._stream_usage = False
-                    again = await self._streamed(prompt, max_tokens, time.perf_counter())
+                    again = await self._streamed(
+                        prompt, max_tokens, time.perf_counter()
+                    )
                     again.http_requests += 1
                     again.accepted_requests += 1
                     return again
-                return self._from_response(resp.status_code, resp.headers, body, time.perf_counter() - started)
+                return self._from_response(
+                    resp.status_code, resp.headers, body, time.perf_counter() - started
+                )
             ttft: float | None = None
             chunks = 0
             usage: dict[str, Any] = {}
@@ -261,7 +305,11 @@ class ChatTarget(_Target):
                     usage = event["usage"]
                 for choice in event.get("choices") or []:
                     delta = (choice or {}).get("delta") or {}
-                    if delta.get("content") or delta.get("reasoning_content") or delta.get("reasoning"):
+                    if (
+                        delta.get("content")
+                        or delta.get("reasoning_content")
+                        or delta.get("reasoning")
+                    ):
                         chunks += 1
                         if ttft is None:
                             ttft = time.perf_counter() - started
@@ -278,7 +326,13 @@ class ChatTarget(_Target):
                 accepted_requests=1,
             )
 
-    def op(self, *, prompt: str | None = None, max_tokens: int | None = None, stream: bool = False):
+    def op(
+        self,
+        *,
+        prompt: str | None = None,
+        max_tokens: int | None = None,
+        stream: bool = False,
+    ):
         async def run() -> Sample:
             return await self.call(prompt=prompt, max_tokens=max_tokens, stream=stream)
 
@@ -295,9 +349,12 @@ def _rpc_message(content_type: str, body: str, want_id: Any) -> dict[str, Any] |
     def pick(obj: Any) -> dict[str, Any] | None:
         candidates = obj if isinstance(obj, list) else [obj]
         for item in candidates:
-            if isinstance(item, dict) and ("result" in item or "error" in item):
-                if item.get("id") == want_id or item.get("id") is None:
-                    return item
+            if (
+                isinstance(item, dict)
+                and ("result" in item or "error" in item)
+                and item.get("id") in (want_id, None)
+            ):
+                return item
         return None
 
     if "text/event-stream" in (content_type or "").lower():
@@ -361,7 +418,10 @@ class McpTarget(_Target):
         if not notify:
             self._next_id += 1
             body["id"] = self._next_id
-        headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+        headers = {
+            "Accept": "application/json, text/event-stream",
+            "Content-Type": "application/json",
+        }
         if session:
             headers["Mcp-Session-Id"] = session
         if method != "initialize":
@@ -371,17 +431,23 @@ class McpTarget(_Target):
             resp = await self.http.post(self.url, json=body, headers=headers)
         except Exception as exc:  # noqa: BLE001 - every failure becomes a sample
             return self._failure(exc, started)
-        sample = self._from_response(resp.status_code, resp.headers, resp.text, time.perf_counter() - started)
+        sample = self._from_response(
+            resp.status_code, resp.headers, resp.text, time.perf_counter() - started
+        )
         sample.session = resp.headers.get("mcp-session-id") or session
         if sample.ok and not notify:
-            message = _rpc_message(resp.headers.get("content-type", ""), resp.text, body["id"])
+            message = _rpc_message(
+                resp.headers.get("content-type", ""), resp.text, body["id"]
+            )
             if message is None:
                 sample.outcome = PROTOCOL_ERROR
                 sample.detail = "the answer holds no JSON-RPC response (is this a Streamable HTTP MCP endpoint?)"
             elif "error" in message:
                 err = message.get("error") or {}
                 sample.outcome = PROTOCOL_ERROR
-                sample.detail = self._redact(f"JSON-RPC error {err.get('code')}: {err.get('message')}")
+                sample.detail = self._redact(
+                    f"JSON-RPC error {err.get('code')}: {err.get('message')}"
+                )
                 sample.data = message
             else:
                 sample.data = message.get("result")
@@ -391,15 +457,23 @@ class McpTarget(_Target):
         """``initialize`` + ``notifications/initialized``: two HTTP requests."""
         init = await self.rpc(
             "initialize",
-            {"protocolVersion": self.protocol_version, "capabilities": {}, "clientInfo": CLIENT_INFO},
+            {
+                "protocolVersion": self.protocol_version,
+                "capabilities": {},
+                "clientInfo": CLIENT_INFO,
+            },
         )
         if not init.ok:
             return init
         if isinstance(init.data, dict):
-            self.protocol_version = init.data.get("protocolVersion") or self.protocol_version
+            self.protocol_version = (
+                init.data.get("protocolVersion") or self.protocol_version
+            )
             self.server = init.data.get("serverInfo") or self.server
         self.stateful = bool(init.session)
-        note = await self.rpc("notifications/initialized", session=init.session, notify=True)
+        note = await self.rpc(
+            "notifications/initialized", session=init.session, notify=True
+        )
         return Sample(
             OK if note.ok else note.outcome,
             init.seconds + note.seconds,
@@ -422,11 +496,16 @@ class McpTarget(_Target):
             resp = await self.http.request(
                 "DELETE",
                 self.url,
-                headers={"Mcp-Session-Id": session, "MCP-Protocol-Version": self.protocol_version},
+                headers={
+                    "Mcp-Session-Id": session,
+                    "MCP-Protocol-Version": self.protocol_version,
+                },
             )
         except Exception as exc:  # noqa: BLE001
             return self._failure(exc, started)
-        sample = self._from_response(resp.status_code, resp.headers, resp.text, time.perf_counter() - started)
+        sample = self._from_response(
+            resp.status_code, resp.headers, resp.text, time.perf_counter() - started
+        )
         if sample.outcome == HTTP_ERROR and sample.status in (404, 405):
             # The server does not end sessions on request: allowed by the spec.
             sample.outcome, sample.detail = OK, ""
@@ -442,7 +521,9 @@ class McpTarget(_Target):
         session, self.session = self.session, None
         return await self.end_session(session)
 
-    async def cycle(self, method: str = "ping", params: dict[str, Any] | None = None) -> Sample:
+    async def cycle(
+        self, method: str = "ping", params: dict[str, Any] | None = None
+    ) -> Sample:
         """One call the way a client that opens a session per call makes it:
         handshake, the call, end the session. ``http_requests`` on the result
         is what that costs at the server's edge."""
@@ -467,7 +548,13 @@ class McpTarget(_Target):
             data=parts[1].data if len(parts) > 1 else None,
         )
 
-    def op(self, method: str = "ping", params: dict[str, Any] | None = None, *, new_session: bool = False):
+    def op(
+        self,
+        method: str = "ping",
+        params: dict[str, Any] | None = None,
+        *,
+        new_session: bool = False,
+    ):
         """An operation for the engine: on the shared session (one request),
         or with a session of its own (``cost`` requests)."""
 

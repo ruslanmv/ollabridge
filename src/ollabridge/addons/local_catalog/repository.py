@@ -25,8 +25,8 @@ import asyncio
 import datetime as dt
 import logging
 import os
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Iterable, Optional
 
 import yaml
 
@@ -63,7 +63,9 @@ class LocalCatalogRepository:
 
     def load(self) -> None:
         if not self.path.exists():
-            logger.info("local catalog file not found at %s — starting empty", self.path)
+            logger.info(
+                "local catalog file not found at %s — starting empty", self.path
+            )
             return
 
         try:
@@ -80,20 +82,26 @@ class LocalCatalogRepository:
                 try:
                     m = LocalModel.model_validate(raw)
                     models[m.router_model_id] = m
-                except Exception as exc:
+                except (ValueError, TypeError) as exc:
                     logger.warning("skipping invalid local-catalog row: %s", exc)
             self._nodes[node_id] = models
 
             last_sync_raw = (payload or {}).get("last_sync")
             if last_sync_raw:
                 try:
-                    self._last_sync[node_id] = LocalSyncResult.model_validate(last_sync_raw)
-                except Exception as exc:
-                    logger.warning("discarding malformed last_sync for %s: %s", node_id, exc)
+                    self._last_sync[node_id] = LocalSyncResult.model_validate(
+                        last_sync_raw
+                    )
+                except (ValueError, TypeError) as exc:
+                    logger.warning(
+                        "discarding malformed last_sync for %s: %s", node_id, exc
+                    )
 
         logger.info(
             "loaded local catalog from %s: %d nodes, %d models",
-            self.path, len(self._nodes), sum(len(v) for v in self._nodes.values()),
+            self.path,
+            len(self._nodes),
+            sum(len(v) for v in self._nodes.values()),
         )
 
     def _save_unlocked(self) -> None:
@@ -103,7 +111,8 @@ class LocalCatalogRepository:
                 node_id: {
                     "last_sync": (
                         self._last_sync[node_id].model_dump(mode="json")
-                        if node_id in self._last_sync else None
+                        if node_id in self._last_sync
+                        else None
                     ),
                     "models": [m.model_dump(mode="json") for m in models.values()],
                 }
@@ -124,27 +133,27 @@ class LocalCatalogRepository:
     def list_nodes(self) -> list[str]:
         return list(self._nodes.keys())
 
-    def list_models(self, node_id: Optional[str] = None) -> list[LocalModel]:
+    def list_models(self, node_id: str | None = None) -> list[LocalModel]:
         if node_id is None:
             return [m for models in self._nodes.values() for m in models.values()]
         return list(self._nodes.get(node_id, {}).values())
 
-    def get(self, router_model_id: str) -> Optional[LocalModel]:
+    def get(self, router_model_id: str) -> LocalModel | None:
         for models in self._nodes.values():
             m = models.get(router_model_id)
             if m:
                 return m
         return None
 
-    def list_enabled(self, node_id: Optional[str] = None) -> list[LocalModel]:
+    def list_enabled(self, node_id: str | None = None) -> list[LocalModel]:
         return [m for m in self.list_models(node_id) if m.enabled]
 
-    def list_top(self, node_id: Optional[str] = None) -> list[LocalModel]:
+    def list_top(self, node_id: str | None = None) -> list[LocalModel]:
         rows = [m for m in self.list_models(node_id) if m.is_top_recommended]
         rows.sort(key=lambda m: (m.rank or 9999, -m.score))
         return rows
 
-    def stats(self, node_id: Optional[str] = None) -> LocalCatalogStats:
+    def stats(self, node_id: str | None = None) -> LocalCatalogStats:
         s = LocalCatalogStats(node_id=node_id)
         for m in self.list_models(node_id):
             s.total += 1
@@ -171,7 +180,7 @@ class LocalCatalogRepository:
             s.last_sync_ok = ls.ok
         return s
 
-    def last_sync(self, node_id: str) -> Optional[LocalSyncResult]:
+    def last_sync(self, node_id: str) -> LocalSyncResult | None:
         return self._last_sync.get(node_id)
 
     # ── Write API ───────────────────────────────────────────
@@ -181,7 +190,7 @@ class LocalCatalogRepository:
         node_id: str,
         models: Iterable[LocalModel],
         *,
-        now: Optional[dt.datetime] = None,
+        now: dt.datetime | None = None,
     ) -> tuple[int, int]:
         """
         Insert new rows, refresh existing ones (preserving admin state).
@@ -205,11 +214,19 @@ class LocalCatalogRepository:
                 existing.runtime = incoming.runtime
                 existing.display_name = incoming.display_name or existing.display_name
                 existing.family = incoming.family or existing.family
-                existing.parameter_size = incoming.parameter_size or existing.parameter_size
-                existing.parameter_count = incoming.parameter_count or existing.parameter_count
+                existing.parameter_size = (
+                    incoming.parameter_size or existing.parameter_size
+                )
+                existing.parameter_count = (
+                    incoming.parameter_count or existing.parameter_count
+                )
                 existing.quantization = incoming.quantization or existing.quantization
-                existing.context_window = incoming.context_window or existing.context_window
-                existing.disk_size_bytes = incoming.disk_size_bytes or existing.disk_size_bytes
+                existing.context_window = (
+                    incoming.context_window or existing.context_window
+                )
+                existing.disk_size_bytes = (
+                    incoming.disk_size_bytes or existing.disk_size_bytes
+                )
                 existing.capabilities = incoming.capabilities
                 existing.modified_at = incoming.modified_at or existing.modified_at
                 existing.score = incoming.score
@@ -283,7 +300,9 @@ class LocalCatalogRepository:
             for m in bucket.values():
                 was_top = m.is_top_recommended
                 should_top = m.router_model_id in target
-                first_promotion = should_top and not was_top and not m.ever_top_recommended
+                first_promotion = (
+                    should_top and not was_top and not m.ever_top_recommended
+                )
                 if should_top and not was_top:
                     promoted += 1
                 elif was_top and not should_top:
@@ -343,8 +362,8 @@ class LocalCatalogRepository:
         router_model_id: str,
         *,
         ok: bool,
-        error: Optional[str],
-        latency_ms: Optional[float],
+        error: str | None,
+        latency_ms: float | None,
     ) -> None:
         async with self._lock:
             for bucket in self._nodes.values():
@@ -362,11 +381,17 @@ class LocalCatalogRepository:
                         m.avg_latency_ms = m.avg_latency_ms * 0.8 + latency_ms * 0.2
                 if ok:
                     m.consecutive_check_failures = 0
-                    if m.setup_status in (LocalSetupStatus.AUTO, LocalSetupStatus.BROKEN):
+                    if m.setup_status in (
+                        LocalSetupStatus.AUTO,
+                        LocalSetupStatus.BROKEN,
+                    ):
                         m.setup_status = LocalSetupStatus.VERIFIED
                 else:
                     m.consecutive_check_failures += 1
-                    if m.setup_status not in (LocalSetupStatus.REMOVED, LocalSetupStatus.NOT_INSTALLED):
+                    if m.setup_status not in (
+                        LocalSetupStatus.REMOVED,
+                        LocalSetupStatus.NOT_INSTALLED,
+                    ):
                         m.setup_status = LocalSetupStatus.BROKEN
                 return
 
@@ -374,7 +399,9 @@ class LocalCatalogRepository:
         async with self._lock:
             self._last_sync[node_id] = result
 
-    async def set_setup_status(self, router_model_id: str, status: LocalSetupStatus) -> bool:
+    async def set_setup_status(
+        self, router_model_id: str, status: LocalSetupStatus
+    ) -> bool:
         async with self._lock:
             for bucket in self._nodes.values():
                 m = bucket.get(router_model_id)

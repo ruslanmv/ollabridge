@@ -10,6 +10,7 @@ Endpoints:
   POST /world-state/update     — legacy path (WorldStateBridge.js)
   GET  /v1/persona/{id}/motion — relay motion plan polling from HomePilot
 """
+
 from __future__ import annotations
 
 import logging
@@ -47,7 +48,7 @@ async def _find_homepilot_base(app: Any) -> str | None:
         for node in nodes:
             if node.connector == "homepilot" and node.endpoint:
                 return node.endpoint.rstrip("/")
-    except Exception:
+    except (RuntimeError, TypeError, AttributeError):
         pass
     return None
 
@@ -71,7 +72,15 @@ async def world_state_relay(request: Request) -> JSONResponse:
             json=body,
             headers={"Content-Type": "application/json"},
         )
-    except Exception as e:
+    except (
+        httpx.HTTPError,
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        RuntimeError,
+    ) as e:
         logger.debug("[world-state] relay failed: %s", e)
 
     return JSONResponse(status_code=200, content={"ok": True, "relayed": True})
@@ -93,7 +102,15 @@ async def world_state_relay_legacy(request: Request) -> JSONResponse:
             json=body,
             headers={"Content-Type": "application/json"},
         )
-    except Exception as e:
+    except (
+        httpx.HTTPError,
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        RuntimeError,
+    ) as e:
         logger.debug("[world-state] legacy relay failed: %s", e)
 
     return JSONResponse(status_code=200, content={"ok": True, "relayed": True})
@@ -113,6 +130,14 @@ async def motion_plan_relay(persona_id: str, request: Request) -> JSONResponse:
         resp = await client.get(f"{base}/v1/persona/{persona_id}/motion")
         resp.raise_for_status()
         return JSONResponse(status_code=200, content=resp.json())
-    except Exception as e:
+    except (
+        httpx.HTTPError,
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        RuntimeError,
+    ) as e:
         logger.debug("[motion] relay failed: %s", e)
         return JSONResponse(status_code=200, content={"motion_plan": None})

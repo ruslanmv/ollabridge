@@ -11,7 +11,9 @@ alone, so a bare https://openrouter.ai/api works too.
 
 from __future__ import annotations
 
-from ollabridge.addons.providers.adapters.openai_compatible import OpenAICompatibleAdapter
+from ollabridge.addons.providers.adapters.openai_compatible import (
+    OpenAICompatibleAdapter,
+)
 
 
 class OpenRouterAdapter(OpenAICompatibleAdapter):

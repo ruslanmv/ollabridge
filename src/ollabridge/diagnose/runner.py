@@ -115,7 +115,11 @@ def _unusable(sample: Sample) -> str:
 def chat_plan(opts: ChatOptions) -> dict[str, Any]:
     """What a run would send, without sending it (``--plan``)."""
     fixed = BASELINE_REQUESTS + (1 if opts.stream else 0) + len(opts.prompt_tokens)
-    levels = [] if opts.quick else plan_levels(opts.levels, opts.per_level, max(0, opts.max_requests - fixed))
+    levels = (
+        []
+        if opts.quick
+        else plan_levels(opts.levels, opts.per_level, max(0, opts.max_requests - fixed))
+    )
     swept = sum(n for _, n in levels)
     return {
         "baseline_requests": BASELINE_REQUESTS,
@@ -127,7 +131,9 @@ def chat_plan(opts: ChatOptions) -> dict[str, Any]:
             if opts.find_limit
             else "no"
         ),
-        "at_most_http_requests": opts.max_requests if opts.find_limit else fixed + swept,
+        "at_most_http_requests": (
+            opts.max_requests if opts.find_limit else fixed + swept
+        ),
         "at_most_seconds": opts.max_seconds,
         "largest_prompt_tokens": max(opts.prompt_tokens, default=0),
     }
@@ -135,14 +141,22 @@ def chat_plan(opts: ChatOptions) -> dict[str, Any]:
 
 def mcp_plan(opts: McpOptions) -> dict[str, Any]:
     fixed = 2 + BASELINE_REQUESTS + 1 + 4 + (opts.tool_calls if opts.tool else 0) + 1
-    levels = [] if opts.quick else plan_levels(opts.levels, opts.per_level, max(0, opts.max_requests - fixed))
+    levels = (
+        []
+        if opts.quick
+        else plan_levels(opts.levels, opts.per_level, max(0, opts.max_requests - fixed))
+    )
     swept = sum(n for _, n in levels)
     return {
         "handshake_requests": 2,
         "ping_requests": BASELINE_REQUESTS,
         "tools_list_requests": 1,
         "own_session_call_requests": 4,
-        "tool_calls": {"tool": opts.tool, "calls": opts.tool_calls} if opts.tool else "none: no tool is run",
+        "tool_calls": (
+            {"tool": opts.tool, "calls": opts.tool_calls}
+            if opts.tool
+            else "none: no tool is run"
+        ),
         "levels": [{"concurrency": c, "requests": n} for c, n in levels],
         "find_limit": (
             f"then up to {max(0, opts.max_requests - fixed - swept)} more pings, until the first rate-limit answer"
@@ -150,7 +164,9 @@ def mcp_plan(opts: McpOptions) -> dict[str, Any]:
             else "no"
         ),
         "end_session_requests": 1,
-        "at_most_http_requests": opts.max_requests if opts.find_limit else fixed + swept,
+        "at_most_http_requests": (
+            opts.max_requests if opts.find_limit else fixed + swept
+        ),
         "at_most_seconds": opts.max_seconds,
     }
 
@@ -160,7 +176,11 @@ def _last_headers(samples: list[Sample]) -> RateHeaders | None:
 
 
 def _limits_section(
-    *, baseline: dict[str, Any], pick: dict[str, Any], rate: dict[str, Any], samples: list[Sample]
+    *,
+    baseline: dict[str, Any],
+    pick: dict[str, Any],
+    rate: dict[str, Any],
+    samples: list[Sample],
 ) -> dict[str, Any]:
     oks = [s.seconds for s in samples if s.ok]
     return {
@@ -193,7 +213,9 @@ async def _limit_phase(
     clock: Callable[[], float],
 ) -> LimitProbe:
     """Drive to the limit (unless the sweep already met it), then time recovery."""
-    hit_level = next((lv for lv in levels if lv.accepted_before_limit is not None), None)
+    hit_level = next(
+        (lv for lv in levels if lv.accepted_before_limit is not None), None
+    )
     if hit_level is not None:
         hit = next(s for s in hit_level.samples if s.outcome == RATE_LIMITED)
         probe = LimitProbe(
@@ -205,8 +227,12 @@ async def _limit_phase(
             stopped="met during the concurrency sweep",
         )
     else:
-        say(f"finding the rate limit at concurrency {concurrency} (stops at the first refusal)")
-        probe = await find_limit(op, concurrency=concurrency, budget=budget, clock=clock)
+        say(
+            f"finding the rate limit at concurrency {concurrency} (stops at the first refusal)"
+        )
+        probe = await find_limit(
+            op, concurrency=concurrency, budget=budget, clock=clock
+        )
     if probe.found:
         say("rate limit met; waiting for the endpoint to accept a request again")
         await measure_recovery(op, probe, budget, sleep=sleep, clock=clock)
@@ -257,7 +283,9 @@ async def diagnose_chat(
             "p95_s": _r(percentile(oks, 0.95)),
             "cold_s": _r(base[0].seconds),
             "warm_s": _r(warm),
-            "connection_setup_s": _r(max(0.0, base[0].seconds - warm)) if warm is not None else None,
+            "connection_setup_s": (
+                _r(max(0.0, base[0].seconds - warm)) if warm is not None else None
+            ),
             "tokens_in": base[0].tokens_in,
         }
 
@@ -291,7 +319,9 @@ async def diagnose_chat(
                 stopped = _unusable(speed)
                 raise BudgetSpent(stopped)
             else:
-                notes.append(f"streaming is not usable on this endpoint ({speed.detail}); measured without it")
+                notes.append(
+                    f"streaming is not usable on this endpoint ({speed.detail}); measured without it"
+                )
 
         for size in opts.prompt_tokens:
             say(f"prompt size: about {size} tokens")
@@ -305,7 +335,10 @@ async def diagnose_chat(
                 "detail": sample.detail,
             }
             if sample.ok and tokens_per_s and opts.output_tokens:
-                row["projected_s"] = _r((sample.ttft or sample.seconds) + opts.output_tokens / tokens_per_s, 1)
+                row["projected_s"] = _r(
+                    (sample.ttft or sample.seconds) + opts.output_tokens / tokens_per_s,
+                    1,
+                )
             if opts.client_timeout:
                 needed = row.get("projected_s") or sample.seconds
                 row["fits_client_timeout"] = sample.ok and needed <= opts.client_timeout
@@ -374,7 +407,9 @@ async def diagnose_chat(
             "max_requests": opts.max_requests,
             "max_seconds": opts.max_seconds,
             "stopped": stopped or budget.spent or "",
-            "mode": "find-limit" if opts.find_limit else "quick" if opts.quick else "sweep",
+            "mode": (
+                "find-limit" if opts.find_limit else "quick" if opts.quick else "sweep"
+            ),
         },
         "baseline": baseline,
         "prompt_sizes": prompt_sizes,
@@ -382,7 +417,9 @@ async def diagnose_chat(
         "sweep_ended": sweep_reason,
         "limit_probe": probe.to_dict() if probe else None,
         "rate_limit": rate,
-        "limits": _limits_section(baseline=baseline, pick=pick, rate=rate, samples=samples),
+        "limits": _limits_section(
+            baseline=baseline, pick=pick, rate=rate, samples=samples
+        ),
         "recommendations": advice,
         "notes": notes,
     }
@@ -423,7 +460,9 @@ async def diagnose_mcp(
             raise BudgetSpent(stopped)
         baseline["handshake_s"] = _r(opened.seconds)
         if not target.stateful:
-            notes.append("the server issues no session id: a call with its own session costs 3 requests, not 4")
+            notes.append(
+                "the server issues no session id: a call with its own session costs 3 requests, not 4"
+            )
 
         say("baseline: three pings on the session")
         pings: list[Sample] = []
@@ -433,7 +472,9 @@ async def diagnose_mcp(
             if index == 0 and sample.outcome == PROTOCOL_ERROR:
                 # A server without ``ping``: the tool list is the next cheapest read.
                 probe_method = "tools/list"
-                notes.append("the server does not answer ping; tools/list is used as the probe instead")
+                notes.append(
+                    "the server does not answer ping; tools/list is used as the probe instead"
+                )
                 continue
             if sample.outcome == RATE_LIMITED:
                 stopped = _unusable(sample)
@@ -446,11 +487,21 @@ async def diagnose_mcp(
 
         budget.take(1)
         listed = keep(await target.rpc("tools/list", session=target.session))
-        tools = (listed.data or {}).get("tools") if listed.ok and isinstance(listed.data, dict) else None
+        tools = (
+            (listed.data or {}).get("tools")
+            if listed.ok and isinstance(listed.data, dict)
+            else None
+        )
         baseline["tools"] = len(tools) if isinstance(tools, list) else None
         baseline["tools_list_s"] = _r(listed.seconds) if listed.ok else None
-        if opts.tool and isinstance(tools, list) and opts.tool not in {t.get("name") for t in tools if isinstance(t, dict)}:
-            notes.append(f"the server does not list a tool named {opts.tool!r}; it was not called")
+        if (
+            opts.tool
+            and isinstance(tools, list)
+            and opts.tool not in {t.get("name") for t in tools if isinstance(t, dict)}
+        ):
+            notes.append(
+                f"the server does not list a tool named {opts.tool!r}; it was not called"
+            )
             opts = McpOptions(**{**opts.__dict__, "tool": None})
 
         say("one call with a session of its own")
@@ -471,16 +522,22 @@ async def diagnose_mcp(
                 budget.take(1)
                 called = keep(
                     await target.rpc(
-                        "tools/call", {"name": opts.tool, "arguments": opts.tool_args}, session=target.session
+                        "tools/call",
+                        {"name": opts.tool, "arguments": opts.tool_args},
+                        session=target.session,
                     )
                 )
                 if called.outcome == RATE_LIMITED:
-                    stopped = "the endpoint answered with a rate limit during the tool call"
+                    stopped = (
+                        "the endpoint answered with a rate limit during the tool call"
+                    )
                     raise BudgetSpent(stopped)
                 if called.ok:
                     durations.append(called.seconds)
                     if isinstance(called.data, dict) and called.data.get("isError"):
-                        notes.append(f"{opts.tool} answered with isError: its duration may not be typical")
+                        notes.append(
+                            f"{opts.tool} answered with isError: its duration may not be typical"
+                        )
                 else:
                     notes.append(f"{opts.tool} failed: {called.detail}")
             tool_seconds = percentile(durations, 0.5)
@@ -488,7 +545,9 @@ async def diagnose_mcp(
             baseline["tool_call_s"] = _r(tool_seconds)
 
         if not opts.quick:
-            plan = plan_levels(opts.levels, opts.per_level, max(0, budget.remaining - 1))
+            plan = plan_levels(
+                opts.levels, opts.per_level, max(0, budget.remaining - 1)
+            )
             say("concurrency sweep: " + ", ".join(f"{c}×{n}" for c, n in plan))
             levels, sweep_reason = await sweep(
                 target.op(probe_method),
@@ -551,7 +610,9 @@ async def diagnose_mcp(
             "max_requests": opts.max_requests,
             "max_seconds": opts.max_seconds,
             "stopped": stopped or budget.spent or "",
-            "mode": "find-limit" if opts.find_limit else "quick" if opts.quick else "sweep",
+            "mode": (
+                "find-limit" if opts.find_limit else "quick" if opts.quick else "sweep"
+            ),
             "tools_run": [opts.tool] if opts.tool else [],
         },
         "baseline": baseline,
@@ -559,7 +620,9 @@ async def diagnose_mcp(
         "sweep_ended": sweep_reason,
         "limit_probe": probe.to_dict() if probe else None,
         "rate_limit": rate,
-        "limits": _limits_section(baseline=baseline, pick=pick, rate=rate, samples=samples),
+        "limits": _limits_section(
+            baseline=baseline, pick=pick, rate=rate, samples=samples
+        ),
         "recommendations": advice,
         "notes": notes,
     }

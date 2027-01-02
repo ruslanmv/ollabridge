@@ -27,10 +27,11 @@ import logging
 import threading
 import time
 from collections import OrderedDict
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from http import HTTPStatus
-from typing import Any, Callable
+from typing import Any
 
 from ollabridge.core.logsetup import request_facts, uvicorn_logs
 
@@ -133,8 +134,17 @@ class RequestLogMiddleware:
             if status is None and failed:
                 status = 500
             try:
-                self._emit(scope, status, time.perf_counter() - started, facts, request_id)
-            except Exception:  # pragma: no cover - logging must never break serving
+                self._emit(
+                    scope, status, time.perf_counter() - started, facts, request_id
+                )
+            except (
+                OSError,
+                ValueError,
+                TypeError,
+                KeyError,
+                AttributeError,
+                RuntimeError,
+            ):  # pragma: no cover - logging must never break serving
                 pass
 
     def _emit(
@@ -180,11 +190,19 @@ class RequestLogMiddleware:
         if status >= 500 and not offline:
             level = logging.ERROR
         elif status >= 400:
-            reason = "network offline" if offline else (facts.get("reason") or _phrase(status))
+            reason = (
+                "network offline"
+                if offline
+                else (facts.get("reason") or _phrase(status))
+            )
             # A different reason is a different problem (no key, then a wrong
             # key). Not-found is keyed per client only, so a scanner probing
             # hundreds of paths is one warning, not hundreds.
-            key = (client, status) if status == 404 else (client, method, path, status, reason)
+            key = (
+                (client, status)
+                if status == 404
+                else (client, method, path, status, reason)
+            )
             loud, suppressed, since = self.tracker.check(key)
             msg += ": %s"
             args.append(reason)
@@ -192,7 +210,10 @@ class RequestLogMiddleware:
                 level = logging.WARNING
                 if suppressed:
                     msg += " (%d more since %s)"
-                    args += [suppressed, datetime.fromtimestamp(since or 0).strftime("%H:%M:%S")]
+                    args += [
+                        suppressed,
+                        datetime.fromtimestamp(since or 0).strftime("%H:%M:%S"),
+                    ]
                 else:
                     minutes = int(self.tracker.window_s // 60)
                     msg += "; repeats from this client are counted and summarised every %dm"

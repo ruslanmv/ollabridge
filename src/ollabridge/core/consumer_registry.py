@@ -6,6 +6,7 @@ TEMPLATES pattern with a backend-driven, persistent store.
 
 Storage: JSON file at ~/.ollabridge/consumer_nodes.json
 """
+
 from __future__ import annotations
 
 import json
@@ -26,8 +27,15 @@ class ConsumerNode:
     """A single consumer node entry."""
 
     __slots__ = (
-        "id", "name", "kind", "protocol", "description",
-        "enabled", "paired_device_id", "created_at", "last_seen",
+        "created_at",
+        "description",
+        "enabled",
+        "id",
+        "kind",
+        "last_seen",
+        "name",
+        "paired_device_id",
+        "protocol",
     )
 
     def __init__(
@@ -83,8 +91,16 @@ class ConsumerNode:
 
 # Mapping from paired-device labels to consumer node kinds
 _LABEL_KIND_MAP: dict[str, tuple[str, str, str]] = {
-    "avatar": ("avatar", "WebSocket", "Interactive 3D avatar with voice and persona support."),
-    "3d": ("avatar", "WebSocket", "Interactive 3D avatar with voice and persona support."),
+    "avatar": (
+        "avatar",
+        "WebSocket",
+        "Interactive 3D avatar with voice and persona support.",
+    ),
+    "3d": (
+        "avatar",
+        "WebSocket",
+        "Interactive 3D avatar with voice and persona support.",
+    ),
     "mobile": ("mobile", "WebSocket", "Real-time AI summaries delivered to mobile."),
     "phone": ("mobile", "WebSocket", "Real-time AI summaries delivered to mobile."),
     "watch": ("watch", "SSE", "Context-aware LLM summaries on your wrist."),
@@ -122,7 +138,7 @@ class ConsumerRegistry:
                 node = ConsumerNode.from_dict(entry)
                 self._nodes[node.id] = node
             log.info("Loaded %d consumer node(s) from %s", len(self._nodes), self._path)
-        except Exception as e:
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
             log.warning("Failed to load consumer nodes: %s", e)
 
     def _save(self) -> None:
@@ -130,7 +146,7 @@ class ConsumerRegistry:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             data = [n.to_dict() for n in self._nodes.values()]
             self._path.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        except Exception as e:
+        except (OSError, TypeError, ValueError) as e:
             log.warning("Failed to save consumer nodes: %s", e)
 
     def list_all(self) -> list[ConsumerNode]:
@@ -149,7 +165,14 @@ class ConsumerRegistry:
         node = self._nodes.get(node_id)
         if node is None:
             return None
-        allowed = ("name", "kind", "protocol", "description", "enabled", "paired_device_id")
+        allowed = (
+            "name",
+            "kind",
+            "protocol",
+            "description",
+            "enabled",
+            "paired_device_id",
+        )
         for key in allowed:
             if key in patch:
                 setattr(node, key, patch[key])

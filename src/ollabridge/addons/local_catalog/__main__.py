@@ -26,8 +26,11 @@ from ollabridge.core.settings import settings
 
 
 def _bootstrap() -> tuple[
-    LocalCatalogRepository, LocalCatalogSyncService, LocalRuntimeClient,
-    LocalModelHealthChecker, LocalPullManager,
+    LocalCatalogRepository,
+    LocalCatalogSyncService,
+    LocalRuntimeClient,
+    LocalModelHealthChecker,
+    LocalPullManager,
 ]:
     repo = LocalCatalogRepository()
     repo.load()
@@ -41,7 +44,9 @@ def _bootstrap() -> tuple[
 async def _cmd_sync(args: argparse.Namespace) -> int:
     _repo, svc, client, _hc, _pulls = _bootstrap()
     node_id = args.node or settings.LOCAL_NODE_ID or "local"
-    result = await svc.sync_node(node_id=node_id, client=client, auto_enable_top=args.auto_enable)
+    result = await svc.sync_node(
+        node_id=node_id, client=client, auto_enable_top=args.auto_enable
+    )
     print(json.dumps(result.model_dump(mode="json"), indent=2))
     return 0 if result.ok else 1
 
@@ -69,9 +74,11 @@ async def _cmd_show(args: argparse.Namespace) -> int:
 
 
 async def _cmd_pull(args: argparse.Namespace) -> int:
-    repo, _svc, client, _hc, pulls = _bootstrap()
+    _repo, _svc, client, _hc, pulls = _bootstrap()
     node_id = args.node or settings.LOCAL_NODE_ID or "local"
-    progress = await pulls.start(node_id=node_id, external_model_id=args.model, client=client)
+    progress = await pulls.start(
+        node_id=node_id, external_model_id=args.model, client=client
+    )
     print(f"pull started: node={progress.node_id} model={progress.external_model_id}")
     # Crude progress-display loop.
     last_pct = -1.0
@@ -81,7 +88,9 @@ async def _cmd_pull(args: argparse.Namespace) -> int:
         if not p:
             break
         if p.progress_pct != last_pct:
-            print(f"  {p.status}: {p.progress_pct}%  ({p.completed_bytes}/{p.total_bytes} bytes)")
+            print(
+                f"  {p.status}: {p.progress_pct}%  ({p.completed_bytes}/{p.total_bytes} bytes)"
+            )
             last_pct = p.progress_pct
         if p.status in ("completed", "error"):
             print(f"final: {p.status}{' — ' + p.error if p.error else ''}")
@@ -96,22 +105,33 @@ async def _cmd_test(args: argparse.Namespace) -> int:
     if not m:
         print(f"model not found: {args.router_model_id}", file=sys.stderr)
         return 2
-    print(json.dumps({
-        "ok": ok,
-        "router_model_id": m.router_model_id,
-        "setup_status": m.setup_status.value,
-        "latency_ms": m.latency_observed_ms,
-        "error": m.last_error,
-    }, indent=2))
+    print(
+        json.dumps(
+            {
+                "ok": ok,
+                "router_model_id": m.router_model_id,
+                "setup_status": m.setup_status.value,
+                "latency_ms": m.latency_observed_ms,
+                "error": m.last_error,
+            },
+            indent=2,
+        )
+    )
     return 0 if ok else 1
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="local-catalog", description="OllaBridge local catalog CLI")
+    parser = argparse.ArgumentParser(
+        prog="local-catalog", description="OllaBridge local catalog CLI"
+    )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_sync = sub.add_parser("sync", help="Discover local models and refresh catalog")
-    p_sync.add_argument("--node", default=None, help="Override node id (default: settings.LOCAL_NODE_ID)")
+    p_sync.add_argument(
+        "--node",
+        default=None,
+        help="Override node id (default: settings.LOCAL_NODE_ID)",
+    )
     p_sync.add_argument("--auto-enable", type=int, default=3)
     p_sync.set_defaults(func=_cmd_sync)
 

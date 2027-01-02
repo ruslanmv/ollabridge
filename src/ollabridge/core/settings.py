@@ -11,14 +11,18 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     """Runtime configuration loaded from environment and optional .env file."""
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="ignore"
+    )
 
     # Server
     APP_NAME: str = "OllaBridge"
     ENV: str = "dev"
     HOST: str = "0.0.0.0"
     PORT: int = 11435
-    CORS_ORIGINS: str = "http://localhost:5173,http://localhost:3000,http://localhost:8080,http://127.0.0.1:8080"
+    CORS_ORIGINS: str = (
+        "http://localhost:5173,http://localhost:3000,http://localhost:8080,http://127.0.0.1:8080"
+    )
 
     # Auth (comma-separated API keys)
     API_KEYS: str = "dev-key-change-me"
@@ -92,11 +96,13 @@ class Settings(BaseSettings):
     USAGE_SYNC_INTERVAL_SECONDS: float = 60.0
 
     @model_validator(mode="after")
-    def _resolve_data_dir(self) -> "Settings":
+    def _resolve_data_dir(self) -> Settings:
         # Read from the process environment only, like core/paths.py; an empty
         # value counts as unset.
         home = os.environ.get("OLLABRIDGE_HOME", "").strip()
-        self.DATA_DIR = Path(home).expanduser() if home else Path(self.DATA_DIR).expanduser()
+        self.DATA_DIR = (
+            Path(home).expanduser() if home else Path(self.DATA_DIR).expanduser()
+        )
         return self
 
 

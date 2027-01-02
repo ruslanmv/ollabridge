@@ -4,14 +4,13 @@ import json
 import secrets
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict
 
 from .settings import settings
 
 
 @dataclass
 class ApiKeys:
-    keys: Dict[str, str]  # key_id -> key_value
+    keys: dict[str, str]  # key_id -> key_value
 
 
 def _load(path: Path) -> dict:

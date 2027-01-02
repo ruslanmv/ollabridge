@@ -26,7 +26,7 @@ import platform
 import subprocess
 import time
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import httpx
 
@@ -74,12 +74,20 @@ def is_enabled() -> bool:
             return saved["recommendations_enabled"]
     except (OSError, ValueError, AttributeError):
         pass
-    return os.environ.get("OBRIDGE_FITLAB_RECOMMENDATIONS", "").strip().lower() in ("1", "true", "yes", "on")
+    return os.environ.get("OBRIDGE_FITLAB_RECOMMENDATIONS", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
 
 
 def set_enabled(enabled: bool) -> bool:
     path = _settings_path()
-    path.write_text(json.dumps({"recommendations_enabled": bool(enabled)}, indent=2), encoding="utf-8")
+    path.write_text(
+        json.dumps({"recommendations_enabled": bool(enabled)}, indent=2),
+        encoding="utf-8",
+    )
     return bool(enabled)
 
 
@@ -88,7 +96,9 @@ def set_enabled(enabled: bool) -> bool:
 
 def _run(*command: str) -> str:
     try:
-        done = subprocess.run(command, text=True, capture_output=True, timeout=10)
+        done = subprocess.run(
+            command, text=True, capture_output=True, timeout=10, check=False
+        )
     except (OSError, subprocess.TimeoutExpired):
         return ""
     return done.stdout.strip() if done.returncode == 0 else ""
@@ -127,36 +137,57 @@ def detect_hardware() -> dict[str, Any]:
     """This machine as the recommender sees it: ``kind`` (nvidia | apple | cpu),
     its name, and the memory a model has to fit in (``budget_gb``)."""
     ram = _system_memory_gb()
-    gpu = _run("nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits")
+    gpu = _run(
+        "nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"
+    )
     if gpu:
         try:
             name, memory_mib = (part.strip() for part in gpu.splitlines()[0].split(","))
             vram = round(float(memory_mib) / 1024, 1)
             if vram > 0:
                 return {
-                    "kind": "nvidia", "name": name, "vram_gb": vram, "ram_gb": ram,
-                    "budget_gb": vram, "budget": "GPU memory",
+                    "kind": "nvidia",
+                    "name": name,
+                    "vram_gb": vram,
+                    "ram_gb": ram,
+                    "budget_gb": vram,
+                    "budget": "GPU memory",
                 }
         except ValueError:
             pass
     if platform.system() == "Darwin" and platform.machine() == "arm64":
         chip = _run("sysctl", "-n", "machdep.cpu.brand_string") or "Apple Silicon"
-        usable = round(ram * 0.7, 1)  # FitLab: Metal can use about 70% of unified memory
+        usable = round(
+            ram * 0.7, 1
+        )  # FitLab: Metal can use about 70% of unified memory
         return {
-            "kind": "apple", "name": chip, "vram_gb": usable, "ram_gb": ram,
-            "budget_gb": usable, "budget": "unified memory",
+            "kind": "apple",
+            "name": chip,
+            "vram_gb": usable,
+            "ram_gb": ram,
+            "budget_gb": usable,
+            "budget": "unified memory",
         }
     return {
-        "kind": "cpu", "name": platform.processor() or platform.machine() or "CPU",
-        "vram_gb": 0.0, "ram_gb": ram,
-        "budget_gb": round(ram * CPU_MEMORY_SHARE, 1), "budget": "system memory (no GPU found)",
+        "kind": "cpu",
+        "name": platform.processor() or platform.machine() or "CPU",
+        "vram_gb": 0.0,
+        "ram_gb": ram,
+        "budget_gb": round(ram * CPU_MEMORY_SHARE, 1),
+        "budget": "system memory (no GPU found)",
     }
 
 
 # ── FitLab's estimate ───────────────────────────────────────────────────
 
 
-def estimate(model: dict[str, Any], budget_gb: float, *, quant: str = QUANT, context: int = CONTEXT) -> dict[str, Any]:
+def estimate(
+    model: dict[str, Any],
+    budget_gb: float,
+    *,
+    quant: str = QUANT,
+    context: int = CONTEXT,
+) -> dict[str, Any]:
     """Memory a model needs and whether it fits ``budget_gb``.
 
     The verdicts are FitLab's: ``fits``, ``tight`` (within 8% of the limit),
@@ -164,7 +195,15 @@ def estimate(model: dict[str, Any], budget_gb: float, *, quant: str = QUANT, con
     """
     arch = model["arch"]
     weights = model["params_b"] * BITS_PER_WEIGHT[quant] / 8 * WEIGHTS_OVERHEAD
-    kv_cache = 2 * arch["n_layers"] * arch["n_kv_heads"] * arch["head_dim"] * context * KV_BYTES / 1e9
+    kv_cache = (
+        2
+        * arch["n_layers"]
+        * arch["n_kv_heads"]
+        * arch["head_dim"]
+        * context
+        * KV_BYTES
+        / 1e9
+    )
     needed = weights + kv_cache + RUNTIME_GB
     if needed <= budget_gb * TIGHT:
         verdict = "fits"
@@ -177,7 +216,9 @@ def estimate(model: dict[str, Any], budget_gb: float, *, quant: str = QUANT, con
     return {"est_gb": round(needed, 2), "verdict": verdict}
 
 
-def recommend(registry: dict[str, Any], hardware: dict[str, Any], *, limit: int = 12) -> list[dict[str, Any]]:
+def recommend(
+    registry: dict[str, Any], hardware: dict[str, Any], *, limit: int = 12
+) -> list[dict[str, Any]]:
     """The registry's Ollama models that fit this machine, most liked first."""
     budget = float(hardware.get("budget_gb") or 0)
     if budget <= 0:
@@ -219,19 +260,25 @@ def _registry_urls() -> tuple[str, ...]:
 
 
 async def load_registry(
-    *, refresh: bool = False, transport: Optional[httpx.AsyncBaseTransport] = None
+    *, refresh: bool = False, transport: httpx.AsyncBaseTransport | None = None
 ) -> tuple[dict[str, Any], str]:
     """The FitLab registry and where it came from: ``cache``, ``live`` or ``stale-cache``.
 
     Raises ``RuntimeError`` when it was never downloaded and cannot be now.
     """
     cached = data_dir() / _REGISTRY_FILE
-    if not refresh and cached.exists() and time.time() - cached.stat().st_mtime < REGISTRY_TTL_S:
+    if (
+        not refresh
+        and cached.exists()
+        and time.time() - cached.stat().st_mtime < REGISTRY_TTL_S
+    ):
         try:
             return json.loads(cached.read_text(encoding="utf-8")), "cache"
         except (OSError, ValueError):
             pass
-    async with httpx.AsyncClient(timeout=15.0, follow_redirects=True, transport=transport) as client:
+    async with httpx.AsyncClient(
+        timeout=15.0, follow_redirects=True, transport=transport
+    ) as client:
         for url in _registry_urls():
             try:
                 response = await client.get(url)

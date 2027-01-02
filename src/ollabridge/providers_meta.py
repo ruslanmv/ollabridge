@@ -27,7 +27,7 @@ import json
 import os
 import re
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, Field
@@ -295,10 +295,10 @@ class ProviderRecord(BaseModel):
     enabled: bool = True
     allow_routing: bool = False  # may the routing engine pick this source?
     sharing: SharingMode = "private"
-    created_at: Optional[str] = None
-    rotated_at: Optional[str] = None
-    last_test_ok: Optional[bool] = None
-    last_test_at: Optional[str] = None
+    created_at: str | None = None
+    rotated_at: str | None = None
+    last_test_ok: bool | None = None
+    last_test_at: str | None = None
     vault_synced: bool = False  # true only after an explicit, successful vault push
     # Provider-specific non-secret config declared by the catalog's
     # ``extra_fields`` — e.g. the watsonx project id. Metadata, so it
@@ -392,7 +392,12 @@ def fields_for_record(rec: ProviderRecord) -> list[ExtraField]:
         return fields
     spec = PROVIDER_CATALOG.get(kind)
     base = rec.base_url.strip().rstrip("/")
-    if spec and spec.openai_compatible and base and base != spec.base_url.strip().rstrip("/"):
+    if (
+        spec
+        and spec.openai_compatible
+        and base
+        and base != spec.base_url.strip().rstrip("/")
+    ):
         fields.append(_DECISION_EXTRA)
     return fields
 
@@ -586,14 +591,14 @@ def configured_provider_names(secret_store=None) -> set[str]:
             from ollabridge.addons.providers.secret_store import SecretStore
 
             store = SecretStore()
-        except Exception:
+        except (ImportError, OSError, ValueError, TypeError, RuntimeError):
             store = None
     if store is not None:
         for rec in load_providers():
             if store.has(secret_key_for(rec.name)):
                 configured.add(rec.name)
         # Legacy direct keys (e.g. "huggingface" stored by the HF connect flow)
-        for key in getattr(store, "list_keys", lambda: [])():
+        for key in getattr(store, "list_keys", list)():
             if key in PROVIDER_CATALOG:
                 configured.add(key)
     for name, spec in PROVIDER_CATALOG.items():

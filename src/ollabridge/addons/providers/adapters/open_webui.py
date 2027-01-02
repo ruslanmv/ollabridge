@@ -42,11 +42,25 @@ logger = logging.getLogger(__name__)
 
 # OpenAI-compatible request fields we forward upstream. Unknown fields are
 # dropped by default so a client cannot smuggle arbitrary parameters through.
-_ALLOWED_FIELDS = frozenset({
-    "temperature", "top_p", "max_tokens", "max_completion_tokens", "stop",
-    "seed", "response_format", "tools", "tool_choice", "parallel_tool_calls",
-    "stream", "stream_options", "user", "frequency_penalty", "presence_penalty",
-})
+_ALLOWED_FIELDS = frozenset(
+    {
+        "temperature",
+        "top_p",
+        "max_tokens",
+        "max_completion_tokens",
+        "stop",
+        "seed",
+        "response_format",
+        "tools",
+        "tool_choice",
+        "parallel_tool_calls",
+        "stream",
+        "stream_options",
+        "user",
+        "frequency_penalty",
+        "presence_penalty",
+    }
+)
 
 # Map upstream ``info.meta.capabilities`` keys → our normalized flags. Only
 # DECLARED capabilities are honored — never inferred from a model name.
@@ -116,8 +130,12 @@ class OpenWebUIAdapter(BaseProviderAdapter):
                     "client secret (stored as the provider key)"
                 )
             self._oauth = OAuthClientCredentials(
-                token_url=token_url, client_id=client_id, client_secret=api_key,
-                scope=oauth_scope, audience=oauth_audience, transport=oauth_transport,
+                token_url=token_url,
+                client_id=client_id,
+                client_secret=api_key,
+                scope=oauth_scope,
+                audience=oauth_audience,
+                transport=oauth_transport,
             )
 
     # -- helpers --------------------------------------------------------------
@@ -131,7 +149,10 @@ class OpenWebUIAdapter(BaseProviderAdapter):
         return headers
 
     async def _auth_header(self) -> dict[str, str]:
-        if self.auth_strategy == "oauth2_client_credentials" and self._oauth is not None:
+        if (
+            self.auth_strategy == "oauth2_client_credentials"
+            and self._oauth is not None
+        ):
             token = await self._oauth.get()
             return {"Authorization": f"Bearer {token}"}
         if not self.api_key:
@@ -216,13 +237,19 @@ class OpenWebUIAdapter(BaseProviderAdapter):
                     if resp.status_code in (401, 403):
                         # A real auth failure must NOT surface stale models.
                         self._on_auth_failure()
-                        raise self._map_status(resp.status_code, resp.text, resp.headers)
+                        raise self._map_status(
+                            resp.status_code, resp.text, resp.headers
+                        )
                     if resp.status_code != 200:
-                        raise self._map_status(resp.status_code, resp.text, resp.headers)
+                        raise self._map_status(
+                            resp.status_code, resp.text, resp.headers
+                        )
                     self._models_endpoint = path
                     return self._normalize_models(resp.json())
         except httpx.TimeoutException as exc:
-            raise ProviderTimeout(f"timeout listing models: {self._redact(str(exc))}") from exc
+            raise ProviderTimeout(
+                f"timeout listing models: {self._redact(str(exc))}"
+            ) from exc
         if last_exc is not None:
             raise ProviderUnavailable(self._redact(str(last_exc))) from last_exc
         return []
@@ -260,7 +287,9 @@ class OpenWebUIAdapter(BaseProviderAdapter):
             "connection_type": m.get("connection_type"),
             "tags": self._normalize_tags(m.get("tags")),
             "description": meta.get("description"),
-            "hidden": bool(meta.get("hidden")) if meta.get("hidden") is not None else None,
+            "hidden": (
+                bool(meta.get("hidden")) if meta.get("hidden") is not None else None
+            ),
             "preset": bool(m.get("preset")) if m.get("preset") is not None else False,
             "pipe": m.get("pipe"),
             "action_count": len(m.get("actions") or []),
@@ -288,10 +317,17 @@ class OpenWebUIAdapter(BaseProviderAdapter):
 
     def _capabilities(self, m: dict, meta: dict) -> dict:
         caps: dict[str, Any] = {
-            "chat": None, "tools": None, "vision": None,
-            "image_generation": None, "structured_output": None,
+            "chat": None,
+            "tools": None,
+            "vision": None,
+            "image_generation": None,
+            "structured_output": None,
         }
-        declared = meta.get("capabilities") if isinstance(meta.get("capabilities"), dict) else {}
+        declared = (
+            meta.get("capabilities")
+            if isinstance(meta.get("capabilities"), dict)
+            else {}
+        )
         for src, dst in _CAP_KEYS.items():
             if src in declared and declared[src] is not None:
                 caps[dst] = bool(declared[src])
@@ -339,11 +375,19 @@ class OpenWebUIAdapter(BaseProviderAdapter):
         if connection_type is not None:
             out = [m for m in out if m.get("connection_type") == connection_type]
         if tag is not None:
-            out = [m for m in out if any(t.get("name") == tag for t in (m.get("tags") or []))]
+            out = [
+                m
+                for m in out
+                if any(t.get("name") == tag for t in (m.get("tags") or []))
+            ]
         if category is not None:
             out = [m for m in out if m.get("category") == category]
         if persona_compatible is not None:
-            out = [m for m in out if bool(m.get("persona_compatible")) == persona_compatible]
+            out = [
+                m
+                for m in out
+                if bool(m.get("persona_compatible")) == persona_compatible
+            ]
         return out
 
     # -- chat -----------------------------------------------------------------
@@ -359,7 +403,9 @@ class OpenWebUIAdapter(BaseProviderAdapter):
     async def chat(self, model: str, messages: list[dict], **kwargs: Any) -> dict:
         upstream_model = self._to_upstream_model(model)
         payload = self._payload(upstream_model, messages, kwargs)
-        payload["stream"] = False  # this method is non-streaming; stream via stream_chat
+        payload["stream"] = (
+            False  # this method is non-streaming; stream via stream_chat
+        )
         paths = [p for p in (self.chat_path, self.fallback_chat_path) if p]
         headers = await self._headers_with_auth(json_body=True)
         try:
@@ -371,9 +417,13 @@ class OpenWebUIAdapter(BaseProviderAdapter):
                         continue
                     if resp.status_code in (401, 403):
                         self._on_auth_failure()
-                        raise self._map_status(resp.status_code, resp.text, resp.headers)
+                        raise self._map_status(
+                            resp.status_code, resp.text, resp.headers
+                        )
                     if resp.status_code != 200:
-                        raise self._map_status(resp.status_code, resp.text, resp.headers)
+                        raise self._map_status(
+                            resp.status_code, resp.text, resp.headers
+                        )
                     self._chat_endpoint = path
                     data = resp.json()
                     # Preserve the full OpenAI response; only re-label the public
@@ -384,10 +434,20 @@ class OpenWebUIAdapter(BaseProviderAdapter):
         except httpx.TimeoutException as exc:
             # httpx's own text is often empty ("chat timeout: " in the log): say
             # which phase ran out of time and what the limit was.
-            phase = "connecting" if isinstance(exc, httpx.ConnectTimeout) else "waiting for the answer"
-            limit = self.timeout if not isinstance(exc, httpx.ConnectTimeout) else self.http_timeout().connect
+            phase = (
+                "connecting"
+                if isinstance(exc, httpx.ConnectTimeout)
+                else "waiting for the answer"
+            )
+            limit = (
+                self.timeout
+                if not isinstance(exc, httpx.ConnectTimeout)
+                else self.http_timeout().connect
+            )
             text = self._redact(str(exc)).strip()
-            limit_txt = f" (limit {limit:g} s)" if isinstance(limit, (int, float)) else ""
+            limit_txt = (
+                f" (limit {limit:g} s)" if isinstance(limit, (int, float)) else ""
+            )
             raise ProviderTimeout(
                 f"chat timeout while {phase}{limit_txt}" + (f": {text}" if text else "")
             ) from exc

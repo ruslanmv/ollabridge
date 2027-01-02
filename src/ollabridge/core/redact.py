@@ -111,9 +111,9 @@ class RedactionFilter(logging.Filter):
                 record.args = tuple(
                     redact_text(a) if isinstance(a, str) else a for a in record.args
                 )
-        except Exception:
-            # Never let redaction break logging itself.
-            pass
+        except (AttributeError, TypeError, ValueError, RuntimeError):
+            # Drop a malformed record instead of emitting unredacted input.
+            return False
         return True
 
 

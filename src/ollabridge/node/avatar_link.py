@@ -25,6 +25,8 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from websockets.exceptions import WebSocketException
+
 logger = logging.getLogger(__name__)
 
 #: HomePilot's own route (its spec v1.1 §6.9), same constant the cloud proxy uses.
@@ -90,10 +92,23 @@ class AvatarLink:
             return  # already open; a duplicate open is not an error, it is a retry
         try:
             socket = await self._dial(to_ws_url(self.homepilot_base))
-        except Exception as exc:  # noqa: BLE001 — every failure is the same to the browser
+        except (
+            OSError,
+            RuntimeError,
+            ValueError,
+            WebSocketException,
+            asyncio.TimeoutError,
+        ) as exc:
             logger.info("[avatar-link] HomePilot connect failed: %s", exc)
-            await self._emit(stream, {"v": 1, "type": "error", "code": "homepilot_unreachable",
-                                      "msg": "HomePilot did not accept the session"})
+            await self._emit(
+                stream,
+                {
+                    "v": 1,
+                    "type": "error",
+                    "code": "homepilot_unreachable",
+                    "msg": "HomePilot did not accept the session",
+                },
+            )
             await self._emit(stream, None)
             return
         self._sockets[stream] = socket
@@ -117,7 +132,9 @@ class AvatarLink:
         if socket is None:
             return  # the session is gone; a frame for it is not an error worth raising
         with contextlib.suppress(Exception):
-            await socket.send(payload if isinstance(payload, str) else json.dumps(payload))
+            await socket.send(
+                payload if isinstance(payload, str) else json.dumps(payload)
+            )
 
     async def _pump(self, stream: str, socket) -> None:
         """HomePilot → the relay, as `ev` frames, until the socket ends."""
@@ -125,7 +142,7 @@ class AvatarLink:
             while True:
                 message = await socket.recv()
                 await self._emit(stream, message)
-        except Exception:  # noqa: BLE001 — a closed socket is the normal end of this loop
+        except (OSError, RuntimeError, WebSocketException, EOFError):
             pass
         finally:
             # `None` is end-of-stream: the browser must learn the far end went away, or it

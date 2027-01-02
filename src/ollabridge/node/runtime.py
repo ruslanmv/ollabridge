@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import json
-from typing import Any, AsyncIterator
+from collections.abc import AsyncIterator
+from typing import Any
 
 import httpx
 
@@ -41,13 +42,25 @@ class LocalRuntime:
         data = r.json()
         return data.get("message", {}) or {}
 
-    async def chat(self, *, model: str, messages: list[dict[str, Any]], options: dict[str, Any] | None = None) -> str:
+    async def chat(
+        self,
+        *,
+        model: str,
+        messages: list[dict[str, Any]],
+        options: dict[str, Any] | None = None,
+    ) -> str:
         """Text-only chat. Return type unchanged for callers; ``options`` optional."""
-        message = await self.chat_message(model=model, messages=messages, options=options)
+        message = await self.chat_message(
+            model=model, messages=messages, options=options
+        )
         return message.get("content", "") or ""
 
     async def chat_stream(
-        self, *, model: str, messages: list[dict[str, Any]], options: dict[str, Any] | None = None
+        self,
+        *,
+        model: str,
+        messages: list[dict[str, Any]],
+        options: dict[str, Any] | None = None,
     ) -> AsyncIterator[str]:
         """
         Stream chat tokens/chunks from Ollama.
@@ -72,7 +85,7 @@ class LocalRuntime:
                     continue
                 try:
                     obj = json.loads(line)
-                except Exception:
+                except (ValueError, TypeError):
                     continue
                 if obj.get("done") is True:
                     break
@@ -81,7 +94,10 @@ class LocalRuntime:
                     yield str(chunk)
 
     async def embeddings(self, *, model: str, text: str) -> list[float]:
-        r = await self._client.post(_join(self.base_url, "/api/embeddings"), json={"model": model, "prompt": text})
+        r = await self._client.post(
+            _join(self.base_url, "/api/embeddings"),
+            json={"model": model, "prompt": text},
+        )
         r.raise_for_status()
         data = r.json()
         return data.get("embedding", [])
@@ -97,5 +113,13 @@ class LocalRuntime:
                 if name:
                     out.append(name)
             return out
-        except Exception:
+        except (
+            httpx.HTTPError,
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            RuntimeError,
+        ):
             return []

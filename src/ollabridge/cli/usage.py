@@ -25,7 +25,9 @@ def _money(micro: int | None) -> str:
 
 @usage_app.command("summary")
 def usage_summary(
-    days: int = typer.Option(30, "--days", "-d", min=1, max=400, help="Period length in days"),
+    days: int = typer.Option(
+        30, "--days", "-d", min=1, max=400, help="Period length in days"
+    ),
     as_json: bool = typer.Option(False, "--json"),
 ):
     """Tokens, cost and top agents for the last N days."""
@@ -36,15 +38,27 @@ def usage_summary(
     end = dt.datetime.now(dt.timezone.utc).date()
     start = end - dt.timedelta(days=days - 1)
     prev_start, prev_end = bi_core.previous_period(start, end)
-    rows, previous = store.rollup_rows(start, end), store.rollup_rows(prev_start, prev_end)
+    rows, previous = store.rollup_rows(start, end), store.rollup_rows(
+        prev_start, prev_end
+    )
     overview = bi_core.overview(
-        rows, previous, start=start, end=end, budget_limit_micro=store.get_budget_limit(),
-        month_rows=store.rollup_rows(end.replace(day=1), end), today=end,
+        rows,
+        previous,
+        start=start,
+        end=end,
+        budget_limit_micro=store.get_budget_limit(),
+        month_rows=store.rollup_rows(end.replace(day=1), end),
+        today=end,
     )
     providers = bi_core.breakdown(rows, by="provider", metric="tokens")
     agents = bi_core.agents(rows, previous, limit=5)
     if as_json:
-        print(json.dumps({"overview": overview, "providers": providers, "agents": agents}, indent=2))
+        print(
+            json.dumps(
+                {"overview": overview, "providers": providers, "agents": agents},
+                indent=2,
+            )
+        )
         return
     if not overview["requests"]["value"]:
         console.print("[dim]No usage recorded in this period.[/dim]")
@@ -57,23 +71,41 @@ def usage_summary(
 
     shown = get_display_currency()
     if shown["code"] != "USD":
-        console.print(f"  [dim]Costs in {shown['code']} at 1 USD = {shown['usd_rate']:g} {shown['code']}[/dim]")
-    console.print(f"  Tokens            {overview['total_tokens']['value']:,}  [dim]({quality})[/dim]")
-    console.print(f"  Requests          {overview['requests']['value']:,}"
-                  f"  [dim]({overview['requests']['failed']} failed)[/dim]")
-    console.print(f"  Estimated cost    {_money(overview['estimated_cost_micro']['value'])}  [dim]API usage[/dim]")
-    console.print(f"  Billed cost       {_money(overview['billed_cost_micro']['value'])}  [dim]stated by providers[/dim]")
+        console.print(
+            f"  [dim]Costs in {shown['code']} at 1 USD = {shown['usd_rate']:g} {shown['code']}[/dim]"
+        )
+    console.print(
+        f"  Tokens            {overview['total_tokens']['value']:,}  [dim]({quality})[/dim]"
+    )
+    console.print(
+        f"  Requests          {overview['requests']['value']:,}"
+        f"  [dim]({overview['requests']['failed']} failed)[/dim]"
+    )
+    console.print(
+        f"  Estimated cost    {_money(overview['estimated_cost_micro']['value'])}  [dim]API usage[/dim]"
+    )
+    console.print(
+        f"  Billed cost       {_money(overview['billed_cost_micro']['value'])}  [dim]stated by providers[/dim]"
+    )
     equivalent = overview["subscription_equivalent_micro"]["value"]
     if equivalent:
-        console.print(f"  Subscription use  {_money(equivalent)}  [dim]API-equivalent, not a charge[/dim]")
+        console.print(
+            f"  Subscription use  {_money(equivalent)}  [dim]API-equivalent, not a charge[/dim]"
+        )
     if overview["estimated_cost_micro"]["unpriced_tokens"]:
-        console.print("  [yellow]Some API usage has no price in the catalog; cost is a lower bound.[/yellow]")
+        console.print(
+            "  [yellow]Some API usage has no price in the catalog; cost is a lower bound.[/yellow]"
+        )
     if overview["budget"]:
-        console.print(f"  Budget remaining  {_money(overview['budget']['remaining_micro'])}"
-                      f" of {_money(overview['budget']['limit_micro'])}")
+        console.print(
+            f"  Budget remaining  {_money(overview['budget']['remaining_micro'])}"
+            f" of {_money(overview['budget']['limit_micro'])}"
+        )
 
     table = Table(title="By provider")
-    table.add_column("Provider"); table.add_column("Tokens", justify="right"); table.add_column("Share", justify="right")
+    table.add_column("Provider")
+    table.add_column("Tokens", justify="right")
+    table.add_column("Share", justify="right")
     for item in providers["items"]:
         table.add_row(item["key"], f"{item['value']:,}", f"{item['share']:.1%}")
     console.print(table)
@@ -81,10 +113,16 @@ def usage_summary(
     table = Table(title="Top agents / workflows")
     for column in ("Application", "Agent", "Provider"):
         table.add_column(column)
-    table.add_column("Tokens", justify="right"); table.add_column("Cost", justify="right")
+    table.add_column("Tokens", justify="right")
+    table.add_column("Cost", justify="right")
     for item in agents["items"]:
-        table.add_row(item["application_id"], item["agent_id"], item["top_provider"],
-                      f"{item['tokens']:,}", _money(item["cost_micro"]))
+        table.add_row(
+            item["application_id"],
+            item["agent_id"],
+            item["top_provider"],
+            f"{item['tokens']:,}",
+            _money(item["cost_micro"]),
+        )
     console.print(table)
 
 
@@ -102,13 +140,15 @@ def usage_budget(
     if amount is not None:
         # Entered in the display currency, stored in USD like everything else.
         rate = get_display_currency()["usd_rate"]
-        store.set_budget_limit(int(round(amount / rate * 1_000_000)) if amount > 0 else None)
+        store.set_budget_limit(round(amount / rate * 1_000_000) if amount > 0 else None)
     console.print(f"Monthly budget: {_money(store.get_budget_limit())}")
 
 
 @usage_app.command("currency")
 def usage_currency(
-    code: str = typer.Argument(None, help="ISO currency code to show costs in, e.g. EUR"),
+    code: str = typer.Argument(
+        None, help="ISO currency code to show costs in, e.g. EUR"
+    ),
     rate: float = typer.Option(None, "--rate", help="Units of the currency per 1 USD"),
 ):
     """Show or set the currency costs are displayed in (the ledger stays USD)."""
@@ -160,13 +200,17 @@ def usage_sync():
         console.print(f"[yellow]Nothing uploaded:[/yellow] {result['skipped']}")
         return
     if "error" in result:
-        console.print(f"[red]Upload stopped ({result['error']}).[/red] Pending events are kept.")
+        console.print(
+            f"[red]Upload stopped ({result['error']}).[/red] Pending events are kept."
+        )
     console.print(f"Synced {result['synced']}, rejected {result['rejected']}.")
 
 
 @usage_app.command("prune")
 def usage_prune(
-    keep_days: int = typer.Option(..., "--keep-days", min=1, help="Delete usage older than this"),
+    keep_days: int = typer.Option(
+        ..., "--keep-days", min=1, help="Delete usage older than this"
+    ),
 ):
     """Delete local usage records older than N days."""
     from ollabridge.usage.store import get_usage_store

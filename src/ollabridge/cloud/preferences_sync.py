@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
-from typing import Any, Optional
+from typing import Any
 
 import httpx
 
@@ -45,25 +45,29 @@ def build_payload(
     for cfg in providers:
         # Pydantic models from ProviderRegistry; tolerate plain dicts too.
         cfg_dict = cfg.model_dump() if hasattr(cfg, "model_dump") else dict(cfg)
-        safe_providers.append({
-            "id": cfg_dict.get("id"),
-            "name": cfg_dict.get("name"),
-            "kind": cfg_dict.get("kind"),
-            "enabled": cfg_dict.get("enabled"),
-            "tier": cfg_dict.get("tier"),
-            "category": cfg_dict.get("category"),
-            "tags": cfg_dict.get("tags", []),
-        })
+        safe_providers.append(
+            {
+                "id": cfg_dict.get("id"),
+                "name": cfg_dict.get("name"),
+                "kind": cfg_dict.get("kind"),
+                "enabled": cfg_dict.get("enabled"),
+                "tier": cfg_dict.get("tier"),
+                "category": cfg_dict.get("category"),
+                "tags": cfg_dict.get("tags", []),
+            }
+        )
 
     safe_aliases: dict[str, list[dict[str, str]]] = {}
     for name, candidates in aliases.items():
         out = []
         for c in candidates:
             c_dict = c.model_dump() if hasattr(c, "model_dump") else dict(c)
-            out.append({
-                "provider": c_dict.get("provider"),
-                "model": c_dict.get("model"),
-            })
+            out.append(
+                {
+                    "provider": c_dict.get("provider"),
+                    "model": c_dict.get("model"),
+                }
+            )
         safe_aliases[name] = out
 
     safe_hf = None

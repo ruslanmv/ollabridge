@@ -7,10 +7,11 @@ in main.py alongside world_state_router.
 Endpoints:
   POST /v1/traces  — Accept trace batch from 3D client, relay to HomePilot
 """
+
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
@@ -26,8 +27,10 @@ router = APIRouter(tags=["trace-relay"])
 # Request / Response Models
 # ---------------------------------------------------------------------------
 
+
 class TraceEventPayload(BaseModel):
     """Single trace event from the client-side TraceRecorder."""
+
     trace_id: str = ""
     event_id: str = ""
     seq: int = 0
@@ -35,20 +38,22 @@ class TraceEventPayload(BaseModel):
     elapsed_ms: float = 0
     kind: str = "custom"
     name: str = ""
-    data: Dict[str, Any] = Field(default_factory=dict)
-    context: Optional[Dict[str, Any]] = None
+    data: dict[str, Any] = Field(default_factory=dict)
+    context: dict[str, Any] | None = None
 
 
 class TraceBatchRequest(BaseModel):
     """Batch of trace events flushed from the client."""
+
     trace_id: str
     persona_id: str = ""
-    events: List[TraceEventPayload]
+    events: list[TraceEventPayload]
     flushed_at: str = ""
 
 
 class TraceBatchResponse(BaseModel):
     """Response after relay attempt."""
+
     accepted: int
     relayed: bool
     trace_id: str
@@ -58,6 +63,7 @@ class TraceBatchResponse(BaseModel):
 # ---------------------------------------------------------------------------
 # Lazy TraceRelay accessor
 # ---------------------------------------------------------------------------
+
 
 def _get_trace_relay(app):
     """Get or create the TraceRelay singleton on app.state."""
@@ -78,6 +84,7 @@ def _get_trace_relay(app):
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
+
 
 @router.post("/v1/traces", response_model=TraceBatchResponse)
 async def ingest_traces(

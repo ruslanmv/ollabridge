@@ -19,7 +19,9 @@ class JoinToken:
 
 def _serializer() -> URLSafeTimedSerializer:
     # Stable salt so tokens remain verifiable across restarts.
-    return URLSafeTimedSerializer(secret_key=settings.ENROLLMENT_SECRET, salt="obridge.enroll.v1")
+    return URLSafeTimedSerializer(
+        secret_key=settings.ENROLLMENT_SECRET, salt="obridge.enroll.v1"
+    )
 
 
 def create_join_token(*, ttl_seconds: int | None = None) -> JoinToken:

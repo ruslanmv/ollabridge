@@ -11,7 +11,6 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import logging
-from typing import Optional
 
 from ollabridge.addons.local_catalog.client import LocalRuntimeClient
 from ollabridge.addons.local_catalog.repository import LocalCatalogRepository
@@ -50,7 +49,10 @@ class LocalModelHealthChecker:
             ok, error, latency = await client.probe_chat(model.external_model_id)
 
         await self.repository.record_check(
-            router_model_id, ok=ok, error=error, latency_ms=latency,
+            router_model_id,
+            ok=ok,
+            error=error,
+            latency_ms=latency,
         )
         await self.repository.save()
         return ok
@@ -60,7 +62,9 @@ class LocalModelHealthChecker:
         node_id: str,
         client: LocalRuntimeClient,
     ) -> dict[str, bool]:
-        enabled = [m for m in self.repository.list_enabled(node_id) if m.is_chat_capable]
+        enabled = [
+            m for m in self.repository.list_enabled(node_id) if m.is_chat_capable
+        ]
         if not enabled:
             return {}
 

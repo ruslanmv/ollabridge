@@ -90,13 +90,15 @@ async def _post(
     url: str, payload: dict[str, Any], timeout_s: float, headers: dict[str, str]
 ) -> httpx.Response:
     """One POST to a host. Its own function so the tests can replace it."""
-    async with httpx.AsyncClient(timeout=httpx.Timeout(timeout_s, connect=5.0)) as client:
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(timeout_s, connect=5.0)
+    ) as client:
         return await client.post(url, json=payload, headers=headers)
 
 
 def _normalize(name: str) -> str:
     lower = name.strip().lower()
-    return lower[: -len(":latest")] if lower.endswith(":latest") else lower
+    return lower.removesuffix(":latest")
 
 
 async def _ollama_models(base: str) -> frozenset[str]:
@@ -109,7 +111,9 @@ async def _ollama_models(base: str) -> frozenset[str]:
             response = await client.get(f"{base}/api/tags")
             response.raise_for_status()
             models = response.json().get("models") or []
-        names = frozenset(_normalize(str(m.get("name", ""))) for m in models if isinstance(m, dict))
+        names = frozenset(
+            _normalize(str(m.get("name", ""))) for m in models if isinstance(m, dict)
+        )
     except (httpx.HTTPError, ValueError, AttributeError):
         names = frozenset()
     _ollama_models_cache[base] = (time.monotonic(), names)
@@ -141,13 +145,19 @@ def _decision_sources() -> list[Target]:
         secret = _secret_for(rec.name)
         if secret:
             headers["Authorization"] = f"Bearer {secret}"
-        targets.append(Target(label=f"source:{rec.name}", url=url, headers=headers, shown_url=rec.name))
+        targets.append(
+            Target(
+                label=f"source:{rec.name}", url=url, headers=headers, shown_url=rec.name
+            )
+        )
     return targets
 
 
 def _ollama_target() -> Target:
     base = rts.ollama_base_url()
-    return Target(label="ollama", url=f"{base}/v1/systemone", shown_url=redact_text(base))
+    return Target(
+        label="ollama", url=f"{base}/v1/systemone", shown_url=redact_text(base)
+    )
 
 
 async def _targets(model: str) -> tuple[list[Target], str]:
@@ -168,7 +178,14 @@ async def _targets(model: str) -> tuple[list[Target], str]:
 def _error(status: int, code: str, message: str, **extra: Any) -> HTTPException:
     return HTTPException(
         status_code=status,
-        detail={"error": {"message": message, "type": "systemone_error", "code": code, **extra}},
+        detail={
+            "error": {
+                "message": message,
+                "type": "systemone_error",
+                "code": code,
+                **extra,
+            }
+        },
     )
 
 
@@ -182,7 +199,12 @@ async def _ask(target: Target, payload: dict[str, Any], model: str) -> JSONRespo
     try:
         upstream = await _post(target.url, payload, _timeout_s(), target.headers)
     except httpx.TimeoutException:
-        log.warning("systemone: %s did not answer in %.0f s (model %s)", target.label, _timeout_s(), model)
+        log.warning(
+            "systemone: %s did not answer in %.0f s (model %s)",
+            target.label,
+            _timeout_s(),
+            model,
+        )
         raise _error(
             504,
             "ollama_timeout" if local else "upstream_timeout",
@@ -212,26 +234,40 @@ async def _ask(target: Target, payload: dict[str, Any], model: str) -> JSONRespo
     if upstream.status_code >= 400:
         log.warning(
             "systemone: %s answered HTTP %s for model %s in %d ms",
-            target.label, upstream.status_code, model, latency_ms,
+            target.label,
+            upstream.status_code,
+            model,
+            latency_ms,
         )
     else:
-        log.info("systemone: model %s answered by %s in %d ms", model, target.label, latency_ms)
+        log.info(
+            "systemone: model %s answered by %s in %d ms",
+            model,
+            target.label,
+            latency_ms,
+        )
     return JSONResponse(status_code=upstream.status_code, content=body)
 
 
 @router.post("/v1/systemone")
-async def systemone(request: Request, _key: str = Depends(require_api_key)) -> JSONResponse:
+async def systemone(
+    request: Request, _key: str = Depends(require_api_key)
+) -> JSONResponse:
     try:
         payload = await request.json()
     except Exception:  # noqa: BLE001 - any unreadable body is the client's error
-        raise _error(400, "invalid_json", "The request body is not valid JSON.") from None
+        raise _error(
+            400, "invalid_json", "The request body is not valid JSON."
+        ) from None
     if not isinstance(payload, dict):
         raise _error(400, "invalid_request", "The request body must be a JSON object.")
     model = payload.get("model")
     if not isinstance(model, str) or not model.strip():
         raise _error(400, "missing_model", "The request needs a `model`.")
     if not isinstance(payload.get("questions"), dict) or not payload["questions"]:
-        raise _error(400, "missing_questions", "The request needs at least one question.")
+        raise _error(
+            400, "missing_questions", "The request needs at least one question."
+        )
 
     targets, upstream_model = await _targets(model.strip())
     if upstream_model != model:

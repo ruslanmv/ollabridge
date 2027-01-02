@@ -10,10 +10,8 @@ from __future__ import annotations
 
 import datetime as dt
 from enum import Enum
-from typing import Optional
 
 from pydantic import BaseModel, Field
-
 
 # ── Enums ───────────────────────────────────────────────────
 
@@ -21,18 +19,18 @@ from pydantic import BaseModel, Field
 class LocalSetupStatus(str, Enum):
     """Lifecycle state of a local catalog row."""
 
-    AUTO = "auto"               # discovered but not probed yet
-    VERIFIED = "verified"        # last probe succeeded
-    BROKEN = "broken"            # last probe failed
-    NOT_INSTALLED = "not_installed"   # referenced but not pulled
-    PULLING = "pulling"          # download in progress
-    DISABLED = "disabled"        # admin disabled
-    REMOVED = "removed"          # ``ollama rm`` happened externally
+    AUTO = "auto"  # discovered but not probed yet
+    VERIFIED = "verified"  # last probe succeeded
+    BROKEN = "broken"  # last probe failed
+    NOT_INSTALLED = "not_installed"  # referenced but not pulled
+    PULLING = "pulling"  # download in progress
+    DISABLED = "disabled"  # admin disabled
+    REMOVED = "removed"  # ``ollama rm`` happened externally
 
 
 class LocalScoringProfile(str, Enum):
     DEFAULT = "default"
-    PRIVACY = "privacy"          # prefers small offline-capable models
+    PRIVACY = "privacy"  # prefers small offline-capable models
 
 
 class LocalRuntime(str, Enum):
@@ -57,10 +55,16 @@ class ModelCapabilities(BaseModel):
     supports_streaming: bool = True
 
     def count(self) -> int:
-        return sum([
-            self.supports_chat, self.supports_embeddings, self.supports_tools,
-            self.supports_vision, self.supports_structured_output, self.supports_streaming,
-        ])
+        return sum(
+            [
+                self.supports_chat,
+                self.supports_embeddings,
+                self.supports_tools,
+                self.supports_vision,
+                self.supports_structured_output,
+                self.supports_streaming,
+            ]
+        )
 
 
 # ── Transient discovery row ─────────────────────────────────
@@ -71,16 +75,16 @@ class LocalModelRow(BaseModel):
 
     node_id: str
     runtime: LocalRuntime = LocalRuntime.OLLAMA
-    external_model_id: str               # raw tag, e.g. ``qwen2.5:14b``
-    router_model_id: str                 # ``<node_id>:<external_model_id>``
-    display_name: Optional[str] = None
-    family: Optional[str] = None         # llama, qwen, gemma, mistral, deepseek
-    parameter_size: Optional[str] = None # 1b, 7b, 14b, 70b
-    parameter_count: Optional[int] = None  # parsed numeric form (in millions)
-    quantization: Optional[str] = None   # q4_K_M, fp16, ...
-    context_window: Optional[int] = None
-    disk_size_bytes: Optional[int] = None
-    modified_at: Optional[dt.datetime] = None
+    external_model_id: str  # raw tag, e.g. ``qwen2.5:14b``
+    router_model_id: str  # ``<node_id>:<external_model_id>``
+    display_name: str | None = None
+    family: str | None = None  # llama, qwen, gemma, mistral, deepseek
+    parameter_size: str | None = None  # 1b, 7b, 14b, 70b
+    parameter_count: int | None = None  # parsed numeric form (in millions)
+    quantization: str | None = None  # q4_K_M, fp16, ...
+    context_window: int | None = None
+    disk_size_bytes: int | None = None
+    modified_at: dt.datetime | None = None
     capabilities: ModelCapabilities = Field(default_factory=ModelCapabilities)
     raw: dict = Field(default_factory=dict)
 
@@ -98,13 +102,13 @@ class LocalModel(BaseModel):
     router_model_id: str
 
     # Classification
-    display_name: Optional[str] = None
-    family: Optional[str] = None
-    parameter_size: Optional[str] = None
-    parameter_count: Optional[int] = None
-    quantization: Optional[str] = None
-    context_window: Optional[int] = None
-    disk_size_bytes: Optional[int] = None
+    display_name: str | None = None
+    family: str | None = None
+    parameter_size: str | None = None
+    parameter_count: int | None = None
+    quantization: str | None = None
+    context_window: int | None = None
+    disk_size_bytes: int | None = None
 
     # Capabilities
     capabilities: ModelCapabilities = Field(default_factory=ModelCapabilities)
@@ -116,7 +120,7 @@ class LocalModel(BaseModel):
 
     # Admin state
     enabled: bool = False
-    pinned: bool = False                 # admin pin (always promoted)
+    pinned: bool = False  # admin pin (always promoted)
     # Set the first time the model is top-recommended. Auto-enable happens
     # only then, so a model the admin disables stays disabled, also when it
     # drops out of the top list and comes back later.
@@ -125,12 +129,12 @@ class LocalModel(BaseModel):
     setup_status: LocalSetupStatus = LocalSetupStatus.AUTO
 
     # Observability
-    modified_at: Optional[dt.datetime] = None
-    last_seen_at: Optional[dt.datetime] = None
-    last_checked_at: Optional[dt.datetime] = None
-    last_error: Optional[str] = None
-    latency_observed_ms: Optional[float] = None
-    avg_latency_ms: Optional[float] = None
+    modified_at: dt.datetime | None = None
+    last_seen_at: dt.datetime | None = None
+    last_checked_at: dt.datetime | None = None
+    last_error: str | None = None
+    latency_observed_ms: float | None = None
+    avg_latency_ms: float | None = None
     missing_sync_count: int = 0
     consecutive_check_failures: int = 0
 
@@ -143,14 +147,14 @@ class LocalModel(BaseModel):
             return "unknown"
         p = self.parameter_count
         if p < 3_000:
-            return "tiny"      # <3B
+            return "tiny"  # <3B
         if p < 10_000:
-            return "small"     # 3B–10B
+            return "small"  # 3B–10B
         if p < 30_000:
-            return "medium"    # 10B–30B
+            return "medium"  # 10B–30B
         if p < 80_000:
-            return "large"     # 30B–80B
-        return "huge"          # 80B+
+            return "large"  # 30B–80B
+        return "huge"  # 80B+
 
     @property
     def is_chat_capable(self) -> bool:
@@ -172,7 +176,7 @@ class LocalSyncResult(BaseModel):
     demoted_from_top: int = 0
     marked_removed: int = 0
     aliases_written: int = 0
-    error: Optional[str] = None
+    error: str | None = None
 
     @property
     def duration_s(self) -> float:
@@ -189,7 +193,7 @@ class LocalSyncResult(BaseModel):
 class LocalCatalogStats(BaseModel):
     """Aggregate stats per node (or globally when ``node_id=None``)."""
 
-    node_id: Optional[str] = None
+    node_id: str | None = None
     total: int = 0
     enabled: int = 0
     top_recommended: int = 0
@@ -198,8 +202,8 @@ class LocalCatalogStats(BaseModel):
     verified: int = 0
     broken: int = 0
     removed: int = 0
-    last_sync_at: Optional[dt.datetime] = None
-    last_sync_ok: Optional[bool] = None
+    last_sync_at: dt.datetime | None = None
+    last_sync_ok: bool | None = None
     total_disk_bytes: int = 0
 
 
@@ -211,15 +215,15 @@ class PullProgress(BaseModel):
 
     node_id: str
     external_model_id: str
-    status: str = "queued"   # queued | running | completed | error
+    status: str = "queued"  # queued | running | completed | error
     total_bytes: int = 0
     completed_bytes: int = 0
     last_update: dt.datetime = Field(
         default_factory=lambda: dt.datetime.now(dt.timezone.utc)
     )
-    error: Optional[str] = None
+    error: str | None = None
     # What the runtime is doing right now: "downloading", "verifying sha256 digest", ...
-    detail: Optional[str] = None
+    detail: str | None = None
 
     @property
     def progress_pct(self) -> float:

@@ -9,13 +9,18 @@ from __future__ import annotations
 import datetime as dt
 import logging
 
+import httpx
+
+from ollabridge.addons.providers.errors import ProviderError
 from ollabridge.addons.providers.models import HealthStatus
 from ollabridge.addons.providers.registry import ProviderRegistry
 
 logger = logging.getLogger(__name__)
 
 
-async def check_provider_health(registry: ProviderRegistry, provider_id: str) -> HealthStatus:
+async def check_provider_health(
+    registry: ProviderRegistry, provider_id: str
+) -> HealthStatus:
     """Run a health check on a single provider and update its state."""
     adapter = registry.get_adapter(provider_id)
     state = registry.get_state(provider_id)
@@ -25,7 +30,7 @@ async def check_provider_health(registry: ProviderRegistry, provider_id: str) ->
     try:
         ok = await adapter.health_check()
         new_status = HealthStatus.HEALTHY if ok else HealthStatus.DOWN
-    except Exception as exc:
+    except (ProviderError, httpx.HTTPError, OSError, ValueError, RuntimeError) as exc:
         logger.warning("Health check failed for %s: %s", provider_id, exc)
         new_status = HealthStatus.DOWN
 

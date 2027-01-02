@@ -13,13 +13,14 @@ A value a provider did not report stays ``None``.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from decimal import Decimal, InvalidOperation
-from typing import Any, Mapping, Optional
+from typing import Any
 
 from .contract import Usage
 
 
-def _int(value: Any) -> Optional[int]:
+def _int(value: Any) -> int | None:
     if value is None or isinstance(value, bool):
         return None
     try:
@@ -29,7 +30,7 @@ def _int(value: Any) -> Optional[int]:
     return number if number >= 0 else None
 
 
-def _minus(total: Optional[int], part: Optional[int]) -> Optional[int]:
+def _minus(total: int | None, part: int | None) -> int | None:
     if total is None:
         return None
     return max(total - (part or 0), 0)
@@ -52,9 +53,15 @@ def _openai(raw: Mapping[str, Any]) -> Usage:
     completion = _int(raw.get("completion_tokens"))
     prompt_details = raw.get("prompt_tokens_details") or {}
     completion_details = raw.get("completion_tokens_details") or {}
-    cached = _int(prompt_details.get("cached_tokens")) if isinstance(prompt_details, Mapping) else None
+    cached = (
+        _int(prompt_details.get("cached_tokens"))
+        if isinstance(prompt_details, Mapping)
+        else None
+    )
     cache_write = (
-        _int(prompt_details.get("cache_write_tokens")) if isinstance(prompt_details, Mapping) else None
+        _int(prompt_details.get("cache_write_tokens"))
+        if isinstance(prompt_details, Mapping)
+        else None
     )
     reasoning = (
         _int(completion_details.get("reasoning_tokens"))
@@ -108,14 +115,14 @@ _NORMALIZERS = {
 }
 
 
-def normalize_usage(raw: Optional[Mapping[str, Any]], fmt: Optional[str] = None) -> Usage:
+def normalize_usage(raw: Mapping[str, Any] | None, fmt: str | None = None) -> Usage:
     """Normalise a provider usage block. Missing/empty input → all unknown."""
     if not raw or not isinstance(raw, Mapping):
         return Usage()
     return _NORMALIZERS.get(fmt or detect_format(raw), _openai)(raw)
 
 
-def usd_to_micro(value: Any) -> Optional[int]:
+def usd_to_micro(value: Any) -> int | None:
     """Exact USD → integer micro-USD. ``None`` for anything unparseable."""
     if value is None or isinstance(value, bool):
         return None
@@ -128,7 +135,7 @@ def usd_to_micro(value: Any) -> Optional[int]:
     return int((amount * 1_000_000).to_integral_value())
 
 
-def reported_cost_micro(raw: Optional[Mapping[str, Any]]) -> Optional[int]:
+def reported_cost_micro(raw: Mapping[str, Any] | None) -> int | None:
     """Charge stated inside a usage block (OpenRouter's ``usage.cost``)."""
     if not raw or not isinstance(raw, Mapping):
         return None

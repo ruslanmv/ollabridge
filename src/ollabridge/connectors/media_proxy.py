@@ -34,7 +34,9 @@ router = APIRouter(tags=["media-proxy"])
 
 def _hp_base() -> str:
     cfg = rts.get_all()
-    return (cfg.get("homepilot_base_url") or settings.HOMEPILOT_BASE_URL or "").rstrip("/")
+    return (cfg.get("homepilot_base_url") or settings.HOMEPILOT_BASE_URL or "").rstrip(
+        "/"
+    )
 
 
 def _hp_api_key() -> str:
@@ -66,6 +68,7 @@ def _try_api_key_or_token(
     # Fallback: ?token= query parameter (validated as API key or pairing token)
     if token:
         from ollabridge.core.security import _keys, _pairing_manager
+
         token = token.strip()
         if token in _keys():
             return token
@@ -117,11 +120,15 @@ async def media_proxy(
         async with httpx.AsyncClient(timeout=30) as client:
             resp = await client.get(upstream_url, headers=headers, params=params)
             if resp.status_code >= 400:
-                raise HTTPException(resp.status_code, f"Upstream returned {resp.status_code}")
+                raise HTTPException(
+                    resp.status_code, f"Upstream returned {resp.status_code}"
+                )
 
             content_type = resp.headers.get("content-type", "")
             if not content_type:
-                content_type = mimetypes.guess_type(path)[0] or "application/octet-stream"
+                content_type = (
+                    mimetypes.guess_type(path)[0] or "application/octet-stream"
+                )
 
             return Response(
                 content=resp.content,
@@ -150,7 +157,7 @@ def rewrite_attachment_urls(attachments: list[dict[str, Any]]) -> list[dict[str,
 
         # Strip HomePilot base URL prefix if present
         if base and url.startswith(base):
-            url = url[len(base):]
+            url = url[len(base) :]
 
         # Convert to proxy path
         if url.startswith("/"):
@@ -199,7 +206,9 @@ def _hp_enabled() -> bool:
     return _truthy(settings.HOMEPILOT_ENABLED)
 
 
-def _hp_headers(*, accept: str = "application/json", json_body: bool = False) -> dict[str, str]:
+def _hp_headers(
+    *, accept: str = "application/json", json_body: bool = False
+) -> dict[str, str]:
     headers = {"Accept": accept}
     if json_body:
         headers["Content-Type"] = "application/json"
@@ -282,7 +291,9 @@ def _first_image_url(payload: Any) -> str:
     if isinstance(item, str):
         return item.strip()
     if isinstance(item, dict):
-        return str(item.get("url") or item.get("path") or item.get("href") or "").strip()
+        return str(
+            item.get("url") or item.get("path") or item.get("href") or ""
+        ).strip()
     return ""
 
 
@@ -298,7 +309,9 @@ def _generated_image_url(base: str, value: str) -> str:
 
 
 def _image_content_type(response: httpx.Response, source_url: str) -> str:
-    content_type = str(response.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+    content_type = (
+        str(response.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+    )
     if content_type.startswith("image/"):
         return content_type
     guessed = mimetypes.guess_type(urlparse(source_url).path)[0] or ""
@@ -341,7 +354,10 @@ async def homepilot_generate_image(body: HomePilotGenerateRequest) -> Response:
                 },
             )
             if generated.status_code in (401, 403):
-                raise HTTPException(status_code=502, detail="HomePilot rejected its configured credential")
+                raise HTTPException(
+                    status_code=502,
+                    detail="HomePilot rejected its configured credential",
+                )
             if generated.status_code >= 400:
                 raise HTTPException(
                     status_code=502,
@@ -351,12 +367,16 @@ async def homepilot_generate_image(body: HomePilotGenerateRequest) -> Response:
             try:
                 payload = generated.json()
             except ValueError as exc:
-                raise HTTPException(status_code=502, detail="HomePilot returned invalid generation JSON") from exc
+                raise HTTPException(
+                    status_code=502, detail="HomePilot returned invalid generation JSON"
+                ) from exc
 
             source = _first_image_url(payload)
             source_url = _generated_image_url(base, source)
             if not source_url:
-                raise HTTPException(status_code=502, detail="HomePilot returned no generated image")
+                raise HTTPException(
+                    status_code=502, detail="HomePilot returned no generated image"
+                )
 
             image = await client.get(
                 source_url,
@@ -365,21 +385,33 @@ async def homepilot_generate_image(body: HomePilotGenerateRequest) -> Response:
     except HTTPException:
         raise
     except httpx.TimeoutException as exc:
-        raise HTTPException(status_code=504, detail="HomePilot image generation timed out") from exc
+        raise HTTPException(
+            status_code=504, detail="HomePilot image generation timed out"
+        ) from exc
     except httpx.HTTPError as exc:
         log.warning("HomePilot image generation bridge failed: %s", exc)
-        raise HTTPException(status_code=502, detail="HomePilot image generation is unreachable") from exc
+        raise HTTPException(
+            status_code=502, detail="HomePilot image generation is unreachable"
+        ) from exc
 
     if image.status_code >= 400:
-        raise HTTPException(status_code=502, detail=f"HomePilot image fetch failed ({image.status_code})")
+        raise HTTPException(
+            status_code=502,
+            detail=f"HomePilot image fetch failed ({image.status_code})",
+        )
 
     media_type = _image_content_type(image, source_url)
     if not media_type:
-        raise HTTPException(status_code=502, detail="HomePilot generated media was not an image")
+        raise HTTPException(
+            status_code=502, detail="HomePilot generated media was not an image"
+        )
 
     content = image.content
     if len(content) > _MAX_REMOTE_IMAGE_BYTES:
-        raise HTTPException(status_code=502, detail="HomePilot generated image exceeded the bridge size limit")
+        raise HTTPException(
+            status_code=502,
+            detail="HomePilot generated image exceeded the bridge size limit",
+        )
 
     return Response(
         content=content,

@@ -18,7 +18,8 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
-from typing import Any, Dict, Iterator, List, Mapping, Optional
+from collections.abc import Iterator, Mapping
+from typing import Any
 
 from .contract import Usage, UsageEvent, clean_label
 from .normalize import usd_to_micro
@@ -42,15 +43,15 @@ def _value(any_value: Any) -> Any:
     return None
 
 
-def _attributes(items: Any) -> Dict[str, Any]:
-    out: Dict[str, Any] = {}
+def _attributes(items: Any) -> dict[str, Any]:
+    out: dict[str, Any] = {}
     for item in items or ():
         if isinstance(item, Mapping) and isinstance(item.get("key"), str):
             out[item["key"]] = _value(item.get("value"))
     return out
 
 
-def _int(value: Any) -> Optional[int]:
+def _int(value: Any) -> int | None:
     if value is None or isinstance(value, bool):
         return None
     try:
@@ -74,7 +75,9 @@ def _timestamp(record: Mapping[str, Any], attrs: Mapping[str, Any]) -> dt.dateti
     return dt.datetime.now(dt.timezone.utc)
 
 
-def _records(payload: Mapping[str, Any]) -> Iterator[tuple[Dict[str, Any], Mapping[str, Any]]]:
+def _records(
+    payload: Mapping[str, Any],
+) -> Iterator[tuple[dict[str, Any], Mapping[str, Any]]]:
     for resource_logs in payload.get("resourceLogs") or ():
         resource = _attributes((resource_logs.get("resource") or {}).get("attributes"))
         for scope_logs in resource_logs.get("scopeLogs") or ():
@@ -84,13 +87,19 @@ def _records(payload: Mapping[str, Any]) -> Iterator[tuple[Dict[str, Any], Mappi
 
 
 def _is_api_request(attrs: Mapping[str, Any], record: Mapping[str, Any]) -> bool:
-    names = (attrs.get("event.name"), _value(record.get("body")), record.get("eventName"))
+    names = (
+        attrs.get("event.name"),
+        _value(record.get("body")),
+        record.get("eventName"),
+    )
     return any(isinstance(n, str) and n.endswith(_EVENT_SUFFIX) for n in names)
 
 
-def parse_logs(payload: Mapping[str, Any], *, billing_mode: str = "subscription") -> List[UsageEvent]:
+def parse_logs(
+    payload: Mapping[str, Any], *, billing_mode: str = "subscription"
+) -> list[UsageEvent]:
     """Usage events for every ``api_request`` record in an OTLP logs export."""
-    events: List[UsageEvent] = []
+    events: list[UsageEvent] = []
     for attrs, record in _records(payload):
         if not _is_api_request(attrs, record):
             continue
@@ -99,9 +108,14 @@ def parse_logs(payload: Mapping[str, Any], *, billing_mode: str = "subscription"
 
         # Deterministic id, so a re-exported batch is recognised as a duplicate.
         identity = attrs.get("request_id") or "|".join(
-            str(part) for part in (
-                session, attrs.get("event.sequence"), occurred_at.isoformat(), attrs.get("model"),
-                attrs.get("input_tokens"), attrs.get("output_tokens"),
+            str(part)
+            for part in (
+                session,
+                attrs.get("event.sequence"),
+                occurred_at.isoformat(),
+                attrs.get("model"),
+                attrs.get("input_tokens"),
+                attrs.get("output_tokens"),
             )
         )
         event_id = "cc_" + hashlib.sha256(str(identity).encode()).hexdigest()[:40]
@@ -114,12 +128,19 @@ def parse_logs(payload: Mapping[str, Any], *, billing_mode: str = "subscription"
             output_tokens=_int(attrs.get("output_tokens")),
         )
         micros = _int(attrs.get("cost_usd_micros"))
-        estimated = micros if micros is not None else usd_to_micro(attrs.get("cost_usd"))
+        estimated = (
+            micros if micros is not None else usd_to_micro(attrs.get("cost_usd"))
+        )
 
         event = UsageEvent(
             event_id=event_id,
-            trace_id=("cc-" + "".join(c for c in session if c.isalnum() or c in "._:-"))[:128]
-            if session else None,
+            trace_id=(
+                ("cc-" + "".join(c for c in session if c.isalnum() or c in "._:-"))[
+                    :128
+                ]
+                if session
+                else None
+            ),
             occurred_at=occurred_at,
             source="claude_code_otel",
             application_id="claude-code",

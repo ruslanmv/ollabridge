@@ -23,7 +23,6 @@ from ollabridge.providers_meta import (
     upsert_record,
 )
 
-
 IAM_TOKEN_URL = "https://iam.cloud.ibm.com/identity/token"
 IAM_GRANT_TYPE = "urn:ibm:params:oauth:grant-type:apikey"
 
@@ -154,7 +153,9 @@ def test_provider(name: str, *, store=None, timeout: float = 10.0) -> tuple[bool
     try:
         r = httpx.get(url, headers=headers, timeout=timeout)
     except httpx.TimeoutException:
-        return _record_outcome(rec, (False, f"timeout after {timeout}s reaching {base}"))
+        return _record_outcome(
+            rec, (False, f"timeout after {timeout}s reaching {base}")
+        )
     except httpx.HTTPError as exc:
         return _record_outcome(
             rec, (False, redact_text(f"{type(exc).__name__}: {exc}"))

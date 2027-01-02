@@ -48,12 +48,17 @@ def pick_concurrency(levels: list[LevelResult]) -> dict[str, Any]:
         "p50_s": None,
         "p95_s": None,
         "first_failing": failing.concurrency if failing else None,
-        "first_failure": (failing.to_dict()["first_error"] or failing.stopped) if failing else "",
+        "first_failure": (
+            (failing.to_dict()["first_error"] or failing.stopped) if failing else ""
+        ),
     }
     if not clean:
         return out
     peak = max(lv.throughput for lv in clean)
-    best = min((lv for lv in clean if lv.throughput >= NEAR_PEAK * peak), key=lambda lv: lv.concurrency)
+    best = min(
+        (lv for lv in clean if lv.throughput >= NEAR_PEAK * peak),
+        key=lambda lv: lv.concurrency,
+    )
     out.update(
         best=best.concurrency,
         max_clean=max(lv.concurrency for lv in clean),
@@ -85,25 +90,44 @@ def rate_limit_finding(
         "published": headers.to_dict() if headers else None,
         "note": "",
     }
-    hit_level = next((lv for lv in levels if lv.accepted_before_limit is not None), None)
+    hit_level = next(
+        (lv for lv in levels if lv.accepted_before_limit is not None), None
+    )
     hit: Sample | None = None
     if hit_level is not None:
         hit = next((s for s in hit_level.samples if s.outcome == RATE_LIMITED), None)
     status = probe.status if probe and probe.found else (hit.status if hit else None)
-    waited = probe.retry_after if probe and probe.found else (hit.retry_after if hit else None)
+    waited = (
+        probe.retry_after
+        if probe and probe.found
+        else (hit.retry_after if hit else None)
+    )
     if status is not None:
-        out["signalled_as"] = f"HTTP {status}" + ("" if status == 429 else " with a rate-limit message in its body")
+        out["signalled_as"] = f"HTTP {status}" + (
+            "" if status == 429 else " with a rate-limit message in its body"
+        )
         out["retry_after_sent"] = waited is not None
         out["retry_after_s"] = waited
     if probe and probe.recovered_after is not None:
         out["recovers_after_s"] = round(probe.recovered_after, 1)
 
     if assume:
-        out.update(per_minute=float(assume), source="assumed", exact=True, note="the limit given with --assume-limit")
+        out.update(
+            per_minute=float(assume),
+            source="assumed",
+            exact=True,
+            note="the limit given with --assume-limit",
+        )
     elif headers is not None and headers.limit:
-        out.update(per_minute=headers.per_minute, source="header", exact=headers.window_seconds is not None)
+        out.update(
+            per_minute=headers.per_minute,
+            source="header",
+            exact=headers.window_seconds is not None,
+        )
         out["note"] = f"published in the {headers.family} response headers" + (
-            "" if headers.window_seconds else "; they do not state the window, a minute is assumed"
+            ""
+            if headers.window_seconds
+            else "; they do not state the window, a minute is assumed"
         )
     elif probe is not None and probe.found:
         out.update(per_minute=float(probe.accepted_in_window), source="observed")
@@ -112,7 +136,9 @@ def rate_limit_finding(
             "the real limit is that or a little higher, and lower for you if other clients share the key"
         )
     elif hit_level is not None:
-        out.update(per_minute=float(hit_level.accepted_before_limit or 0), source="observed")
+        out.update(
+            per_minute=float(hit_level.accepted_before_limit or 0), source="observed"
+        )
         out["note"] = (
             f"refused a request at concurrency {hit_level.concurrency} after accepting "
             f"{hit_level.accepted_before_limit} in the last 60 s: a limit of about that many a minute, "
@@ -120,8 +146,9 @@ def rate_limit_finding(
             "--find-limit at a lower concurrency tells the two apart"
         )
     else:
-        out["note"] = f"no rate limit met: {accepted} request(s) accepted in {seconds:.0f} s" + (
-            f" ({probe.stopped})" if probe and probe.stopped else ""
+        out["note"] = (
+            f"no rate limit met: {accepted} request(s) accepted in {seconds:.0f} s"
+            + (f" ({probe.stopped})" if probe and probe.stopped else "")
         )
     return out
 
@@ -185,7 +212,11 @@ def chat_advice(
     pick = pick_concurrency(levels)
     p95 = pick["p95_s"] or baseline.get("p95_s")
     limit = provider_limit(
-        concurrency=pick["best"], rate=rate, p95=p95, client_timeout=client_timeout, trust_retry_after=not via_gateway
+        concurrency=pick["best"],
+        rate=rate,
+        p95=p95,
+        client_timeout=client_timeout,
+        trust_retry_after=not via_gateway,
     )
 
     # The longest answer this run saw or can project decides the client timeout.
@@ -197,8 +228,16 @@ def chat_advice(
     # A caller going through OllaBridge must also outlast its queue: one
     # number covers both, so the report never recommends a timeout shorter
     # than the wait it describes.
-    outlast = (limit["max_wait_seconds"] + math.ceil(p95 or slowest)) if (p95 or slowest) else None
-    timeout = max(30, _ceil_to(slowest * 1.5, 5), _ceil_to(outlast or 0, 5)) if slowest else None
+    outlast = (
+        (limit["max_wait_seconds"] + math.ceil(p95 or slowest))
+        if (p95 or slowest)
+        else None
+    )
+    timeout = (
+        max(30, _ceil_to(slowest * 1.5, 5), _ceil_to(outlast or 0, 5))
+        if slowest
+        else None
+    )
 
     why: list[str] = []
     if pick["best"] is not None:
@@ -207,16 +246,22 @@ def chat_advice(
             f"(p95 {pick['p95_s']:.1f} s); it is the lowest level within 10% of the peak"
         )
         if pick["first_failing"] is not None:
-            why.append(f"concurrency {pick['first_failing']} failed: {pick['first_failure']}")
+            why.append(
+                f"concurrency {pick['first_failing']} failed: {pick['first_failure']}"
+            )
     else:
-        why.append("no concurrency sweep ran or no level was clean: concurrency is not measured")
+        why.append(
+            "no concurrency sweep ran or no level was clean: concurrency is not measured"
+        )
     if limit["requests_per_minute"]:
         why.append(
             f"{limit['requests_per_minute']} requests a minute is {HEADROOM:.0%} of the "
             f"{rate['per_minute']:g}/minute limit ({rate['source']})"
         )
     else:
-        why.append("no request limit is known, so no pace is set: the concurrency cap bounds the load")
+        why.append(
+            "no request limit is known, so no pace is set: the concurrency cap bounds the load"
+        )
     cooldown = limit["cooldown_seconds"]
     if via_gateway and rate.get("retry_after_sent"):
         why.append(
@@ -267,7 +312,10 @@ def mcp_advice(
 ) -> dict[str, Any]:
     pick = pick_concurrency(levels)
     out: dict[str, Any] = {
-        "requests_per_call": {"new_session_each_call": requests_per_call, "reused_session": 1},
+        "requests_per_call": {
+            "new_session_each_call": requests_per_call,
+            "reused_session": 1,
+        },
         "max_clean_concurrency": pick["max_clean"],
         "tool_calls_per_minute": None,
         "parallel_calls": None,
@@ -277,9 +325,11 @@ def mcp_advice(
             "retry": (
                 "retry a 429 after its Retry-After"
                 if rate.get("retry_after_sent")
-                else "retry a 429 with backoff and jitter (2 s, 4 s, 8 s…): this edge sends no Retry-After"
-                if rate.get("retry_after_sent") is False
-                else "retry a 429 after its Retry-After, or with backoff and jitter when it sends none"
+                else (
+                    "retry a 429 with backoff and jitter (2 s, 4 s, 8 s…): this edge sends no Retry-After"
+                    if rate.get("retry_after_sent") is False
+                    else "retry a 429 after its Retry-After, or with backoff and jitter when it sends none"
+                )
             ),
         },
         "why": [],
@@ -287,12 +337,15 @@ def mcp_advice(
     why: list[str] = out["why"]
     why.append(
         f"a client that opens a session for every call spends {requests_per_call} HTTP requests on it "
-        "(initialize, initialized, the call" + (", end session)" if requests_per_call >= 4 else ")")
+        "(initialize, initialized, the call"
+        + (", end session)" if requests_per_call >= 4 else ")")
         + "; on a kept session a call is 1"
     )
     per_minute = rate.get("per_minute")
     if not per_minute:
-        why.append("the edge's request limit is not known: pass --assume-limit N or run --find-limit to size the calls")
+        why.append(
+            "the edge's request limit is not known: pass --assume-limit N or run --find-limit to size the calls"
+        )
         return out
 
     safe = per_minute * HEADROOM
@@ -314,7 +367,11 @@ def mcp_advice(
             for key in ("new_session_each_call", "reused_session")
         }
         # Never above what the sweep saw the server handle cleanly.
-        parallel = {key: min(value, cap) for key, value in by_rate.items()} if cap else dict(by_rate)
+        parallel = (
+            {key: min(value, cap) for key, value in by_rate.items()}
+            if cap
+            else dict(by_rate)
+        )
         out["parallel_calls"] = {**parallel, "call_seconds": call_seconds}
         line = (
             f"a call takes about {call_seconds:g} s, so {parallel['new_session_each_call']} can run in parallel "
@@ -329,9 +386,14 @@ def mcp_advice(
     if calls_per_task and task_seconds:
         per_task = calls_per_task * 60.0 / task_seconds
         tasks = {
-            key: math.floor(calls[key] / per_task) for key in ("new_session_each_call", "reused_session")
+            key: math.floor(calls[key] / per_task)
+            for key in ("new_session_each_call", "reused_session")
         }
-        out["parallel_tasks"] = {**tasks, "calls_per_task": calls_per_task, "task_seconds": task_seconds}
+        out["parallel_tasks"] = {
+            **tasks,
+            "calls_per_task": calls_per_task,
+            "task_seconds": task_seconds,
+        }
         why.append(
             f"a task making {calls_per_task} calls in {task_seconds:g} s uses {per_task:.1f} calls a minute: "
             f"{tasks['new_session_each_call']} task(s) in parallel, {tasks['reused_session']} on kept sessions"

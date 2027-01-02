@@ -13,9 +13,10 @@ import datetime as dt
 import json
 import sqlite3
 import threading
+from collections.abc import Iterable
 from contextlib import closing
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence
+from typing import Any
 
 from ollabridge.core import paths
 
@@ -67,11 +68,33 @@ CREATE TABLE IF NOT EXISTS usage_settings (
 """
 
 _EVENT_COLUMNS = (
-    "event_id", "trace_id", "task_id", "parent_event_id", "occurred_at", "day", "source",
-    "device_id", "application_id", "agent_id", "account_ref", "provider", "billing_provider",
-    "model", "requested_model", "execution", "billing_mode", *TOKEN_DIMENSIONS,
-    "other_units_json", "measurement", "estimated_micro", "reported_micro", "pricing_version",
-    "status", "error_category", "streamed", "latency_ms",
+    "event_id",
+    "trace_id",
+    "task_id",
+    "parent_event_id",
+    "occurred_at",
+    "day",
+    "source",
+    "device_id",
+    "application_id",
+    "agent_id",
+    "account_ref",
+    "provider",
+    "billing_provider",
+    "model",
+    "requested_model",
+    "execution",
+    "billing_mode",
+    *TOKEN_DIMENSIONS,
+    "other_units_json",
+    "measurement",
+    "estimated_micro",
+    "reported_micro",
+    "pricing_version",
+    "status",
+    "error_category",
+    "streamed",
+    "latency_ms",
 )
 _FILTERABLE = ("provider", "application_id", "agent_id", "device_id", "billing_mode")
 
@@ -80,7 +103,7 @@ def usage_db_file() -> Path:
     return paths.data_dir() / "usage.db"
 
 
-def _values(event: UsageEvent) -> Dict[str, Any]:
+def _values(event: UsageEvent) -> dict[str, Any]:
     usage = event.usage
     return {
         "event_id": event.event_id,
@@ -101,7 +124,9 @@ def _values(event: UsageEvent) -> Dict[str, Any]:
         "execution": event.execution,
         "billing_mode": event.billing_mode,
         **{d: getattr(usage, d) for d in TOKEN_DIMENSIONS},
-        "other_units_json": json.dumps(usage.other_units) if usage.other_units else None,
+        "other_units_json": (
+            json.dumps(usage.other_units) if usage.other_units else None
+        ),
         "measurement": event.measurement,
         "estimated_micro": event.cost.estimated_micro,
         "reported_micro": event.cost.provider_reported_micro,
@@ -113,19 +138,40 @@ def _values(event: UsageEvent) -> Dict[str, Any]:
     }
 
 
-def row_to_event(row: Dict[str, Any]) -> Dict[str, Any]:
+def row_to_event(row: dict[str, Any]) -> dict[str, Any]:
     """A stored row as a contract-shaped dict (what the cloud ingests)."""
     return {
         "schema_version": 1,
-        **{k: row[k] for k in (
-            "event_id", "trace_id", "task_id", "parent_event_id", "occurred_at", "source",
-            "device_id", "application_id", "agent_id", "account_ref", "provider",
-            "billing_provider", "model", "requested_model", "execution", "billing_mode",
-            "measurement", "status", "error_category", "latency_ms",
-        )},
+        **{
+            k: row[k]
+            for k in (
+                "event_id",
+                "trace_id",
+                "task_id",
+                "parent_event_id",
+                "occurred_at",
+                "source",
+                "device_id",
+                "application_id",
+                "agent_id",
+                "account_ref",
+                "provider",
+                "billing_provider",
+                "model",
+                "requested_model",
+                "execution",
+                "billing_mode",
+                "measurement",
+                "status",
+                "error_category",
+                "latency_ms",
+            )
+        },
         "usage": {
             **{d: row[d] for d in TOKEN_DIMENSIONS},
-            "other_units": json.loads(row["other_units_json"]) if row["other_units_json"] else {},
+            "other_units": (
+                json.loads(row["other_units_json"]) if row["other_units_json"] else {}
+            ),
         },
         "cost": {
             "currency": "USD",
@@ -168,7 +214,8 @@ class UsageStore:
         values = _values(event)
         with self._lock, closing(self._connect()) as conn, conn:
             existing = conn.execute(
-                "SELECT measurement FROM usage_events WHERE event_id = ?", (event.event_id,)
+                "SELECT measurement FROM usage_events WHERE event_id = ?",
+                (event.event_id,),
             ).fetchone()
             if existing is None:
                 columns = ", ".join(_EVENT_COLUMNS)
@@ -178,10 +225,17 @@ class UsageStore:
                     [values[c] for c in _EVENT_COLUMNS],
                 )
                 return "accepted"
-            better = MEASUREMENT_RANK[event.measurement] > MEASUREMENT_RANK.get(existing["measurement"], 0)
+            better = MEASUREMENT_RANK[event.measurement] > MEASUREMENT_RANK.get(
+                existing["measurement"], 0
+            )
             if not (better and event.usage.known):
                 return "duplicate"
-            updated = (*TOKEN_DIMENSIONS, "measurement", "estimated_micro", "pricing_version")
+            updated = (
+                *TOKEN_DIMENSIONS,
+                "measurement",
+                "estimated_micro",
+                "pricing_version",
+            )
             assignments = ", ".join(f"{c} = ?" for c in updated)
             conn.execute(
                 # Changed counts must reach the cloud again.
@@ -202,21 +256,26 @@ class UsageStore:
 
     def prune(self, keep_days: int) -> int:
         """Delete events older than ``keep_days`` days. Returns rows removed."""
-        cutoff = (dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(days=keep_days)).isoformat()
+        cutoff = (
+            dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(days=keep_days)
+        ).isoformat()
         with self._lock, closing(self._connect()) as conn, conn:
-            return conn.execute("DELETE FROM usage_events WHERE day < ?", (cutoff,)).rowcount
+            return conn.execute(
+                "DELETE FROM usage_events WHERE day < ?", (cutoff,)
+            ).rowcount
 
     # ── reads ───────────────────────────────────────────────────────────
 
-    def pending(self, limit: int = 500) -> List[Dict[str, Any]]:
+    def pending(self, limit: int = 500) -> list[dict[str, Any]]:
         with self._lock, closing(self._connect()) as conn, conn:
             rows = conn.execute(
                 "SELECT * FROM usage_events WHERE sync_state = 'pending' "
-                "ORDER BY occurred_at, rowid LIMIT ?", (int(limit),),
+                "ORDER BY occurred_at, rowid LIMIT ?",
+                (int(limit),),
             ).fetchall()
         return [dict(r) for r in rows]
 
-    def sync_counts(self) -> Dict[str, int]:
+    def sync_counts(self) -> dict[str, int]:
         with self._lock, closing(self._connect()) as conn, conn:
             rows = conn.execute(
                 "SELECT sync_state, COUNT(*) AS n FROM usage_events GROUP BY sync_state"
@@ -224,13 +283,19 @@ class UsageStore:
         return {r["sync_state"]: r["n"] for r in rows}
 
     def events(
-        self, *, trace_id: Optional[str] = None, agent_id: Optional[str] = None, limit: int = 50
-    ) -> List[Dict[str, Any]]:
+        self,
+        *,
+        trace_id: str | None = None,
+        agent_id: str | None = None,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
         where, params = [], []
         if trace_id:
-            where.append("trace_id = ?"); params.append(trace_id)
+            where.append("trace_id = ?")
+            params.append(trace_id)
         if agent_id:
-            where.append("agent_id = ?"); params.append(agent_id)
+            where.append("agent_id = ?")
+            params.append(agent_id)
         clause = f"WHERE {' AND '.join(where)}" if where else ""
         with self._lock, closing(self._connect()) as conn, conn:
             rows = conn.execute(
@@ -239,7 +304,7 @@ class UsageStore:
             ).fetchall()
         return [dict(r) for r in rows]
 
-    def sources(self) -> List[Dict[str, Any]]:
+    def sources(self) -> list[dict[str, Any]]:
         """Each usage source with its event count and last-seen time."""
         with self._lock, closing(self._connect()) as conn, conn:
             rows = conn.execute(
@@ -248,17 +313,22 @@ class UsageStore:
             ).fetchall()
         return [dict(r) for r in rows]
 
-    def rollup_rows(self, start: dt.date, end: dt.date, **filters: Optional[str]) -> List[Dict[str, Any]]:
+    def rollup_rows(
+        self, start: dt.date, end: dt.date, **filters: str | None
+    ) -> list[dict[str, Any]]:
         """Daily rollup rows (shape: ``bi_core`` module docstring)."""
         tokens = " + ".join(f"COALESCE({d}, 0)" for d in TOKEN_DIMENSIONS)
         all_unknown = " AND ".join(f"{d} IS NULL" for d in TOKEN_DIMENSIONS)
         sums = ", ".join(f"COALESCE(SUM({d}), 0) AS {d}" for d in TOKEN_DIMENSIONS)
-        group = ("day, provider, billing_provider, model, application_id, agent_id, device_id, "
-                 "billing_mode, measurement, status")
+        group = (
+            "day, provider, billing_provider, model, application_id, agent_id, device_id, "
+            "billing_mode, measurement, status"
+        )
         where, params = ["day >= ?", "day <= ?"], [start.isoformat(), end.isoformat()]
         for column in _FILTERABLE:
             if filters.get(column):
-                where.append(f"{column} = ?"); params.append(filters[column])
+                where.append(f"{column} = ?")
+                params.append(filters[column])
         sql = (
             f"SELECT {group}, COUNT(*) AS events, "
             f"SUM(CASE WHEN {all_unknown} THEN 1 ELSE 0 END) AS unknown_events, {sums}, "
@@ -271,7 +341,7 @@ class UsageStore:
         with self._lock, closing(self._connect()) as conn, conn:
             return [dict(r) for r in conn.execute(sql, params).fetchall()]
 
-    def model_rows(self, start: dt.date, end: dt.date) -> List[Dict[str, Any]]:
+    def model_rows(self, start: dt.date, end: dt.date) -> list[dict[str, Any]]:
         """Daily rows for the per-model view (``usage/model_usage.py``).
 
         Like :meth:`rollup_rows`, plus the requested id, the error category and
@@ -282,8 +352,10 @@ class UsageStore:
         all_unknown = " AND ".join(f"{d} IS NULL" for d in TOKEN_DIMENSIONS)
         tokens = " + ".join(f"COALESCE({d}, 0)" for d in TOKEN_DIMENSIONS)
         cost = "COALESCE(estimated_micro, reported_micro)"
-        group = ("day, provider, billing_provider, model, requested_model, application_id, "
-                 "execution, billing_mode, measurement, status, error_category")
+        group = (
+            "day, provider, billing_provider, model, requested_model, application_id, "
+            "execution, billing_mode, measurement, status, error_category"
+        )
         sql = (
             f"SELECT {group}, COUNT(*) AS events, "
             f"SUM(CASE WHEN {all_unknown} THEN 1 ELSE 0 END) AS unknown_events, {sums}, "
@@ -300,9 +372,11 @@ class UsageStore:
 
     # ── settings ────────────────────────────────────────────────────────
 
-    def get_setting(self, key: str) -> Optional[str]:
+    def get_setting(self, key: str) -> str | None:
         with self._lock, closing(self._connect()) as conn, conn:
-            row = conn.execute("SELECT value FROM usage_settings WHERE key = ?", (key,)).fetchone()
+            row = conn.execute(
+                "SELECT value FROM usage_settings WHERE key = ?", (key,)
+            ).fetchone()
         return row["value"] if row else None
 
     def set_setting(self, key: str, value: str) -> None:
@@ -313,18 +387,19 @@ class UsageStore:
                 (key, value),
             )
 
-
-    def get_budget_limit(self) -> Optional[int]:
+    def get_budget_limit(self) -> int | None:
         with self._lock, closing(self._connect()) as conn, conn:
             row = conn.execute(
                 "SELECT value FROM usage_settings WHERE key = 'monthly_budget_micro'"
             ).fetchone()
         return int(row["value"]) if row else None
 
-    def set_budget_limit(self, limit_micro: Optional[int]) -> None:
+    def set_budget_limit(self, limit_micro: int | None) -> None:
         with self._lock, closing(self._connect()) as conn, conn:
             if limit_micro is None:
-                conn.execute("DELETE FROM usage_settings WHERE key = 'monthly_budget_micro'")
+                conn.execute(
+                    "DELETE FROM usage_settings WHERE key = 'monthly_budget_micro'"
+                )
             else:
                 conn.execute(
                     "INSERT INTO usage_settings (key, value) VALUES ('monthly_budget_micro', ?) "

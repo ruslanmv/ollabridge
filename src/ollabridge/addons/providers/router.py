@@ -14,6 +14,8 @@ import logging
 import time
 from typing import Any
 
+import httpx
+
 from ollabridge.addons.providers import pacing
 from ollabridge.addons.providers.errors import (
     ProviderAuthError,
@@ -57,7 +59,9 @@ class ProvidersExhausted(RuntimeError):
 class ProviderRouter:
     """Routes chat requests to the best available provider."""
 
-    def __init__(self, registry: ProviderRegistry, *, network: NetworkMonitor | None = None) -> None:
+    def __init__(
+        self, registry: ProviderRegistry, *, network: NetworkMonitor | None = None
+    ) -> None:
         self.registry = registry
         # Online/offline state of this machine (core/connectivity.py). The
         # process-wide monitor probes the providers this router can use.
@@ -66,7 +70,9 @@ class ProviderRouter:
 
     @staticmethod
     def _url_of(adapter: Any, config: ProviderConfig | None = None) -> str:
-        return str(getattr(adapter, "base_url", "") or getattr(config, "base_url", "") or "")
+        return str(
+            getattr(adapter, "base_url", "") or getattr(config, "base_url", "") or ""
+        )
 
     def _remote_urls(self) -> list[str]:
         """Base URLs of the usable providers that live off this machine: what a
@@ -86,7 +92,9 @@ class ProviderRouter:
         if kind == "connection_lost":
             return ProviderNetworkError(text, kind=kind, retry_after=2.0)
         return ProviderNetworkError(
-            text, kind="network_offline", retry_after=float(self.network.retry_after_s())
+            text,
+            kind="network_offline",
+            retry_after=float(self.network.retry_after_s()),
         )
 
     def _is_available(self, config: ProviderConfig) -> bool:
@@ -219,13 +227,10 @@ class ProviderRouter:
         if pid and pid in m:
             return True
         # Vendor-namespaced ids (openrouter/HF style: "google/gemma-3-27b-it")
-        if "/" in model and config.kind in (
-            "openrouter",
-            "huggingface",
-            "openai_compatible",
-        ):
-            return True
-        return False
+        return bool(
+            "/" in model
+            and config.kind in ("openrouter", "huggingface", "openai_compatible")
+        )
 
     async def route_chat(
         self,
@@ -272,14 +277,20 @@ class ProviderRouter:
             if remote and network.offline and await network.check() == OFFLINE:
                 network.note_failed_fast()
                 logger.debug(
-                    "Skipping provider %s: network offline (%s)", route.provider_id, network.reason
+                    "Skipping provider %s: network offline (%s)",
+                    route.provider_id,
+                    network.reason,
                 )
-                last_error = self._network_error(kind="network_offline", reason=network.reason)
+                last_error = self._network_error(
+                    kind="network_offline", reason=network.reason
+                )
                 continue
 
             start = time.monotonic()
 
-            async def _attempt(adapter=adapter, route=route, url=url, remote=remote) -> dict:
+            async def _attempt(
+                adapter=adapter, route=route, url=url, remote=remote
+            ) -> dict:
                 # Timed from the call itself, not from the time it spent
                 # waiting for its turn, so pacing does not skew latency scores.
                 nonlocal start
@@ -411,10 +422,20 @@ class ProviderRouter:
                     latency_ms,
                     exc,
                 )
-                last_error = self._network_error(kind="connection_lost", reason=str(exc))
+                last_error = self._network_error(
+                    kind="connection_lost", reason=str(exc)
+                )
                 last_error.__cause__ = exc
 
-            except (ProviderError, Exception) as exc:
+            except (
+                ProviderError,
+                httpx.HTTPError,
+                OSError,
+                ValueError,
+                RuntimeError,
+                KeyError,
+                TypeError,
+            ) as exc:
                 latency_ms = (time.monotonic() - start) * 1000
                 fault = classify(exc) if remote else None
                 seen_reachable = getattr(exc, "network_reachable", None) is True
@@ -435,7 +456,9 @@ class ProviderRouter:
                             if fault.kind in ("connection_lost", "read_timeout")
                             else "network_offline"
                         )
-                        last_error = self._network_error(kind=kind, reason=network.reason)
+                        last_error = self._network_error(
+                            kind=kind, reason=network.reason
+                        )
                         last_error.__cause__ = exc
                         continue
                 await self.registry.record_request(

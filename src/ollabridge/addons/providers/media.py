@@ -28,7 +28,7 @@ from __future__ import annotations
 import base64
 import logging
 import time
-from typing import Any, Optional
+from typing import Any
 
 import httpx
 
@@ -48,7 +48,7 @@ DEFAULT_IMAGE_TIMEOUT = 180.0
 DEFAULT_VIDEO_TIMEOUT = 600.0
 
 
-def _split_router_id(router_model_id: str) -> tuple[str, Optional[str]]:
+def _split_router_id(router_model_id: str) -> tuple[str, str | None]:
     """``org/model:provider`` → (``org/model``, ``provider``)."""
     if ":" in router_model_id:
         model, provider = router_model_id.rsplit(":", 1)
@@ -92,7 +92,7 @@ def _raise_for_status(response: httpx.Response) -> None:
     raise err
 
 
-def _auth_headers(api_key: Optional[str], bill_to: Optional[str]) -> dict[str, str]:
+def _auth_headers(api_key: str | None, bill_to: str | None) -> dict[str, str]:
     headers: dict[str, str] = {"Accept": "application/json"}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
@@ -106,8 +106,8 @@ class HFMediaService:
 
     def __init__(
         self,
-        api_key: Optional[str] = None,
-        bill_to: Optional[str] = None,
+        api_key: str | None = None,
+        bill_to: str | None = None,
         base_url: str = HF_ROUTER_BASE,
     ) -> None:
         self.api_key = api_key
@@ -146,7 +146,10 @@ class HFMediaService:
         if extra:
             payload.update({k: v for k, v in extra.items() if v is not None})
 
-        headers = {"Content-Type": "application/json", **_auth_headers(self.api_key, self.bill_to)}
+        headers = {
+            "Content-Type": "application/json",
+            **_auth_headers(self.api_key, self.bill_to),
+        }
 
         try:
             async with httpx.AsyncClient(timeout=timeout) as client:
@@ -200,7 +203,10 @@ class HFMediaService:
         if extra:
             payload.update({k: v for k, v in extra.items() if v is not None})
 
-        headers = {"Content-Type": "application/json", **_auth_headers(self.api_key, self.bill_to)}
+        headers = {
+            "Content-Type": "application/json",
+            **_auth_headers(self.api_key, self.bill_to),
+        }
 
         try:
             async with httpx.AsyncClient(timeout=timeout) as client:
@@ -221,9 +227,11 @@ class HFMediaService:
         b64 = base64.b64encode(response.content).decode("ascii")
         return {
             "created": int(time.time()),
-            "data": [{
-                "b64_video": b64,
-                "content_type": content_type or "video/mp4",
-            }],
+            "data": [
+                {
+                    "b64_video": b64,
+                    "content_type": content_type or "video/mp4",
+                }
+            ],
             "model": model,
         }

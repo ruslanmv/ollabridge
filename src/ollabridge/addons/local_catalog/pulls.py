@@ -16,7 +16,6 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import logging
-from typing import Optional
 
 from ollabridge.addons.local_catalog.client import LocalRuntimeClient
 from ollabridge.addons.local_catalog.repository import LocalCatalogRepository
@@ -53,11 +52,13 @@ class LocalPullManager:
 
         progress = PullProgress(node_id=node_id, external_model_id=external_model_id)
         self._progress[key] = progress
-        task = asyncio.create_task(self._run(progress, client), name=f"pull:{node_id}:{external_model_id}")
+        task = asyncio.create_task(
+            self._run(progress, client), name=f"pull:{node_id}:{external_model_id}"
+        )
         self._tasks[key] = task
         return progress
 
-    def get(self, node_id: str, external_model_id: str) -> Optional[PullProgress]:
+    def get(self, node_id: str, external_model_id: str) -> PullProgress | None:
         return self._progress.get((node_id, external_model_id))
 
     def list_active(self) -> list[PullProgress]:
@@ -103,9 +104,16 @@ class LocalPullManager:
 
                     digest = event.get("digest")
                     if digest and event.get("total"):
-                        layers[str(digest)] = (int(event["total"]), int(event.get("completed") or 0))
-                        progress.total_bytes = sum(total for total, _ in layers.values())
-                        progress.completed_bytes = sum(done for _, done in layers.values())
+                        layers[str(digest)] = (
+                            int(event["total"]),
+                            int(event.get("completed") or 0),
+                        )
+                        progress.total_bytes = sum(
+                            total for total, _ in layers.values()
+                        )
+                        progress.completed_bytes = sum(
+                            done for _, done in layers.values()
+                        )
                         progress.detail = "downloading"
                     elif not digest:
                         if event.get("total"):
@@ -131,5 +139,7 @@ class LocalPullManager:
         if progress.status == "completed":
             await self.repository.set_setup_status(router_id, LocalSetupStatus.AUTO)
         else:
-            await self.repository.set_setup_status(router_id, LocalSetupStatus.NOT_INSTALLED)
+            await self.repository.set_setup_status(
+                router_id, LocalSetupStatus.NOT_INSTALLED
+            )
         await self.repository.save()

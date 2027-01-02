@@ -66,7 +66,7 @@ def websockets_available() -> bool:
         import websockets  # noqa: F401
 
         return True
-    except Exception:
+    except ImportError:
         return False
 
 
@@ -79,13 +79,15 @@ def homepilot_target() -> tuple[str, str] | None:
     try:
         from ollabridge.core import runtime_settings as rts
         from ollabridge.core.settings import settings
-    except Exception:
+    except (ImportError, OSError, ValueError, AttributeError):
         return None
 
     cfg = rts.get_all()
     if not cfg.get("homepilot_enabled", False):
         return None
-    base = str(cfg.get("homepilot_base_url") or settings.HOMEPILOT_BASE_URL or "").strip()
+    base = str(
+        cfg.get("homepilot_base_url") or settings.HOMEPILOT_BASE_URL or ""
+    ).strip()
     if not base:
         return None
     key = str(cfg.get("homepilot_api_key") or settings.HOMEPILOT_API_KEY or "").strip()
@@ -115,7 +117,7 @@ def relay_node(app: Any) -> str | None:
             caps = list((node.meta or {}).get("capabilities") or [])
             if node.connector == "relay_link" and "avatar" in caps:
                 return node.node_id
-    except Exception:
+    except (AttributeError, TypeError, RuntimeError):
         return None
     return None
 
@@ -178,7 +180,9 @@ def upstream_token(configured_key: str) -> str:
 
 def _error(code: str, msg: str) -> str:
     """An error in HomePilot's own envelope, so the client needs no special case for ours."""
-    return json.dumps({"v": 1, "type": "error", "code": code, "msg": msg}, separators=(",", ":"))
+    return json.dumps(
+        {"v": 1, "type": "error", "code": code, "msg": msg}, separators=(",", ":")
+    )
 
 
 async def _pump(read, write) -> None:
@@ -198,11 +202,15 @@ async def avatar_session(websocket: WebSocket) -> None:  # pragma: no cover - tr
     target = homepilot_target()
     node_id = relay_node(websocket.app)
     if target is None and node_id is None:
-        await websocket.send_text(_error("homepilot_unavailable", "no HomePilot is enabled on this bridge"))
+        await websocket.send_text(
+            _error("homepilot_unavailable", "no HomePilot is enabled on this bridge")
+        )
         await websocket.close()
         return
     if target is not None and not websockets_available():
-        await websocket.send_text(_error("relay_unavailable", "this bridge cannot open an upstream socket"))
+        await websocket.send_text(
+            _error("relay_unavailable", "this bridge cannot open an upstream socket")
+        )
         await websocket.close()
         return
 
@@ -210,14 +218,16 @@ async def avatar_session(websocket: WebSocket) -> None:  # pragma: no cover - tr
 
     # The hello carries the token, so it is the one frame this proxy reads.
     try:
-        first_raw = await asyncio.wait_for(websocket.receive_text(), timeout=HELLO_TIMEOUT_S)
+        first_raw = await asyncio.wait_for(
+            websocket.receive_text(), timeout=HELLO_TIMEOUT_S
+        )
     except (asyncio.TimeoutError, WebSocketDisconnect):
         await websocket.close()
         return
 
     try:
         hello = json.loads(first_raw)
-    except Exception:
+    except (ValueError, TypeError):
         await websocket.send_text(_error("bad_json", "not JSON"))
         await websocket.close()
         return
@@ -244,12 +254,23 @@ async def avatar_session(websocket: WebSocket) -> None:  # pragma: no cover - tr
         return
 
     import websockets
+    from websockets.exceptions import WebSocketException
 
     try:
-        upstream = await websockets.connect(upstream_url, max_size=None, open_timeout=10)
-    except Exception as exc:  # noqa: BLE001 — every failure here is the same to the client
+        upstream = await websockets.connect(
+            upstream_url, max_size=None, open_timeout=10
+        )
+    except (
+        OSError,
+        RuntimeError,
+        ValueError,
+        WebSocketException,
+        asyncio.TimeoutError,
+    ) as exc:
         logger.info("[avatar-session] upstream connect failed: %s", exc)
-        await websocket.send_text(_error("homepilot_unreachable", "HomePilot did not accept the session"))
+        await websocket.send_text(
+            _error("homepilot_unreachable", "HomePilot did not accept the session")
+        )
         await websocket.close()
         return
 
@@ -258,13 +279,13 @@ async def avatar_session(websocket: WebSocket) -> None:  # pragma: no cover - tr
             return await websocket.receive_text()
         except WebSocketDisconnect:
             return None
-        except Exception:
+        except (OSError, RuntimeError):
             return None
 
     async def from_upstream():
         try:
             return await upstream.recv()
-        except Exception:
+        except (OSError, RuntimeError, WebSocketException):
             return None
 
     try:
@@ -281,15 +302,17 @@ async def avatar_session(websocket: WebSocket) -> None:  # pragma: no cover - tr
     finally:
         try:
             await upstream.close()
-        except Exception:
+        except (OSError, RuntimeError, WebSocketException):
             pass
         try:
             await websocket.close()
-        except Exception:
+        except (OSError, RuntimeError, WebSocketDisconnect):
             pass
 
 
-async def _relayed_session(websocket: WebSocket, node_id: str, hello: dict[str, Any]) -> None:  # pragma: no cover
+async def _relayed_session(
+    websocket: WebSocket, node_id: str, hello: dict[str, Any]
+) -> None:  # pragma: no cover
     """The Cloud path: browser ⇄ Cloud ⇄ relay node ⇄ HomePilot.
 
     Same shape as the direct path — one hello, then a verbatim pipe — but the two halves speak
@@ -301,10 +324,14 @@ async def _relayed_session(websocket: WebSocket, node_id: str, hello: dict[str, 
     stream_id, inbox = await hub.open_stream(node_id)
     try:
         await hub.signal(node_id, stream_id, "avatar_open", {"hello": hello})
-    except Exception as exc:
+    except (OSError, RuntimeError, WebSocketDisconnect) as exc:
         logger.info("[avatar-session] node signal failed: %s", exc)
         await hub.close_stream(stream_id)
-        await websocket.send_text(_error("homepilot_unreachable", "the paired device did not accept the session"))
+        await websocket.send_text(
+            _error(
+                "homepilot_unreachable", "the paired device did not accept the session"
+            )
+        )
         await websocket.close()
         return
 
@@ -312,11 +339,11 @@ async def _relayed_session(websocket: WebSocket, node_id: str, hello: dict[str, 
         while True:
             try:
                 raw = await websocket.receive_text()
-            except Exception:
+            except (OSError, RuntimeError, WebSocketDisconnect):
                 return
             try:
                 await hub.signal(node_id, stream_id, "avatar_send", raw)
-            except Exception:
+            except (OSError, RuntimeError, WebSocketDisconnect):
                 return
 
     async def pump_up() -> None:
@@ -327,8 +354,10 @@ async def _relayed_session(websocket: WebSocket, node_id: str, hello: dict[str, 
             if payload is None:
                 return
             try:
-                await websocket.send_text(payload if isinstance(payload, str) else json.dumps(payload))
-            except Exception:
+                await websocket.send_text(
+                    payload if isinstance(payload, str) else json.dumps(payload)
+                )
+            except (OSError, RuntimeError, WebSocketDisconnect, TypeError, ValueError):
                 return
 
     down = asyncio.create_task(pump_down())

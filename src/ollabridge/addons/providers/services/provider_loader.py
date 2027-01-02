@@ -40,8 +40,10 @@ def load_provider_seed(path: str | Path | None = None) -> list[ProviderConfig]:
     for raw in data.get("providers", []):
         try:
             providers.append(ProviderConfig(**raw))
-        except Exception as exc:
-            logger.warning("Skipping invalid provider entry %s: %s", raw.get("id", "?"), exc)
+        except (ValueError, TypeError) as exc:
+            logger.warning(
+                "Skipping invalid provider entry %s: %s", raw.get("id", "?"), exc
+            )
 
     logger.info("Loaded %d providers from %s", len(providers), path)
     return providers
@@ -70,8 +72,10 @@ def load_aliases(path: str | Path | None = None) -> dict[str, list[AliasCandidat
         for c in candidates:
             try:
                 alias_list.append(AliasCandidate(**c))
-            except Exception as exc:
-                logger.warning("Skipping invalid alias candidate in '%s': %s", alias_name, exc)
+            except (ValueError, TypeError) as exc:
+                logger.warning(
+                    "Skipping invalid alias candidate in '%s': %s", alias_name, exc
+                )
         if alias_list:
             aliases[alias_name] = alias_list
 
@@ -106,12 +110,16 @@ def append_provider_to_seed(provider: dict, path: str | Path | None = None) -> N
     data["providers"] = providers_list
 
     with open(path, "w", encoding="utf-8") as f:
-        yaml.dump(data, f, default_flow_style=False, sort_keys=False, allow_unicode=True)
+        yaml.dump(
+            data, f, default_flow_style=False, sort_keys=False, allow_unicode=True
+        )
 
     logger.info("Appended provider '%s' to %s", provider.get("id"), path)
 
 
-def toggle_provider_in_seed(provider_id: str, enabled: bool, path: str | Path | None = None) -> bool:
+def toggle_provider_in_seed(
+    provider_id: str, enabled: bool, path: str | Path | None = None
+) -> bool:
     """
     Toggle the enabled flag of a provider in providers.seed.yaml.
 
@@ -136,13 +144,19 @@ def toggle_provider_in_seed(provider_id: str, enabled: bool, path: str | Path | 
 
     if found:
         with open(path, "w", encoding="utf-8") as f:
-            yaml.dump(data, f, default_flow_style=False, sort_keys=False, allow_unicode=True)
-        logger.info("Toggled provider '%s' enabled=%s in %s", provider_id, enabled, path)
+            yaml.dump(
+                data, f, default_flow_style=False, sort_keys=False, allow_unicode=True
+            )
+        logger.info(
+            "Toggled provider '%s' enabled=%s in %s", provider_id, enabled, path
+        )
 
     return found
 
 
-def append_alias_to_seed(alias_name: str, candidates: list[dict], path: str | Path | None = None) -> None:
+def append_alias_to_seed(
+    alias_name: str, candidates: list[dict], path: str | Path | None = None
+) -> None:
     """
     Append or update a model alias in model_aliases.yaml.
 
@@ -172,7 +186,9 @@ def append_alias_to_seed(alias_name: str, candidates: list[dict], path: str | Pa
     data["aliases"] = aliases
 
     with open(path, "w", encoding="utf-8") as f:
-        yaml.dump(data, f, default_flow_style=False, sort_keys=False, allow_unicode=True)
+        yaml.dump(
+            data, f, default_flow_style=False, sort_keys=False, allow_unicode=True
+        )
 
     logger.info("Updated alias '%s' in %s", alias_name, path)
 

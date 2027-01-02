@@ -5,6 +5,7 @@ at call time, so the address saved on the Local Runtimes page is the one that
 chat, embeddings and model listing actually talk to (the same address that
 "Test Connection" probes).
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -59,7 +60,9 @@ def _client(timeout: float) -> httpx.AsyncClient:
 # fresh SSL context (CA bundle load) and a new TCP connection every time:
 # about half the gateway's CPU under concurrent load. Keyed by loop so tests
 # that call asyncio.run() repeatedly never reuse a client bound to a closed loop.
-_shared: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient] = weakref.WeakKeyDictionary()
+_shared: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient] = (
+    weakref.WeakKeyDictionary()
+)
 _DEFAULT_TIMEOUT = 120.0
 
 
@@ -129,7 +132,9 @@ async def chat_message(
     if "eval_count" in data or "prompt_eval_count" in data:
         from ollabridge.usage.context import note_raw_usage
 
-        note_raw_usage({k: data[k] for k in ("prompt_eval_count", "eval_count") if k in data})
+        note_raw_usage(
+            {k: data[k] for k in ("prompt_eval_count", "eval_count") if k in data}
+        )
     return data.get("message", {}) or {}
 
 

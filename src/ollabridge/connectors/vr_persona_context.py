@@ -6,10 +6,11 @@ Fetches the v3 persona profiles (cognitive, embodiment, VR, voice,
 relationship) from HomePilot and exposes them to VR clients via a
 lightweight dataclass.
 """
+
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 
 @dataclass
@@ -57,13 +58,24 @@ class VRPersonaBootstrap:
     personal_distance_m: float = 1.2
 
     # Interaction
-    presence_states: List[str] = field(default_factory=lambda: [
-        "idle", "listening", "thinking", "speaking",
-    ])
-    interaction_commands: List[str] = field(default_factory=lambda: [
-        "come here", "follow me", "stop", "sit down",
-        "stand up", "look at me",
-    ])
+    presence_states: list[str] = field(
+        default_factory=lambda: [
+            "idle",
+            "listening",
+            "thinking",
+            "speaking",
+        ]
+    )
+    interaction_commands: list[str] = field(
+        default_factory=lambda: [
+            "come here",
+            "follow me",
+            "stop",
+            "sit down",
+            "stand up",
+            "look at me",
+        ]
+    )
 
     # Relationship hints for behavior
     relationship_type: str = "professional"
@@ -85,18 +97,18 @@ class VRPersonaBootstrap:
     supports_ar: bool = False
     supports_passthrough: bool = False
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
 
 def build_vr_bootstrap_from_profiles(
-    persona_agent: Dict[str, Any],
-    manifest: Dict[str, Any],
-    cognitive: Optional[Dict[str, Any]] = None,
-    embodiment: Optional[Dict[str, Any]] = None,
-    vr_profile: Optional[Dict[str, Any]] = None,
-    voice: Optional[Dict[str, Any]] = None,
-    relationship: Optional[Dict[str, Any]] = None,
+    persona_agent: dict[str, Any],
+    manifest: dict[str, Any],
+    cognitive: dict[str, Any] | None = None,
+    embodiment: dict[str, Any] | None = None,
+    vr_profile: dict[str, Any] | None = None,
+    voice: dict[str, Any] | None = None,
+    relationship: dict[str, Any] | None = None,
 ) -> VRPersonaBootstrap:
     """Build a VRPersonaBootstrap from raw persona profile dicts.
 
@@ -112,7 +124,6 @@ def build_vr_bootstrap_from_profiles(
     spawn = vr_profile.get("spawn", {})
     follow = vr_profile.get("following", {})
     nav = vr_profile.get("navigation", {})
-    look = embodiment.get("look_at", {})
     gest = embodiment.get("gestures", {})
     posture = embodiment.get("posture", {})
     dist = embodiment.get("personal_distance", {})
@@ -156,13 +167,26 @@ def build_vr_bootstrap_from_profiles(
         default_pose=posture.get("default_pose", "standing_relaxed"),
         personal_distance_m=dist.get("default_m", 1.2),
         # Interaction
-        presence_states=vr_profile.get("presence_states", [
-            "idle", "listening", "thinking", "speaking",
-        ]),
-        interaction_commands=vr_profile.get("interaction_commands", [
-            "come here", "follow me", "stop", "sit down",
-            "stand up", "look at me",
-        ]),
+        presence_states=vr_profile.get(
+            "presence_states",
+            [
+                "idle",
+                "listening",
+                "thinking",
+                "speaking",
+            ],
+        ),
+        interaction_commands=vr_profile.get(
+            "interaction_commands",
+            [
+                "come here",
+                "follow me",
+                "stop",
+                "sit down",
+                "stand up",
+                "look at me",
+            ],
+        ),
         # Relationship
         relationship_type=relationship.get("relationship_type", "professional"),
         emotional_continuity=relationship.get("emotional_continuity", False),
@@ -184,7 +208,7 @@ def build_vr_bootstrap_from_profiles(
 
 # ── Persona model → VR profile registry (in-memory) ──────────────────
 
-_VR_REGISTRY: Dict[str, VRPersonaBootstrap] = {}
+_VR_REGISTRY: dict[str, VRPersonaBootstrap] = {}
 
 
 def register_vr_persona(model_name: str, bootstrap: VRPersonaBootstrap) -> None:
@@ -192,19 +216,19 @@ def register_vr_persona(model_name: str, bootstrap: VRPersonaBootstrap) -> None:
     _VR_REGISTRY[model_name] = bootstrap
 
 
-def get_vr_persona(model_name: str) -> Optional[VRPersonaBootstrap]:
+def get_vr_persona(model_name: str) -> VRPersonaBootstrap | None:
     """Retrieve the VR bootstrap for a model, or None."""
     return _VR_REGISTRY.get(model_name)
 
 
-def list_vr_personas() -> Dict[str, VRPersonaBootstrap]:
+def list_vr_personas() -> dict[str, VRPersonaBootstrap]:
     """Return all registered VR persona bootstraps."""
     return dict(_VR_REGISTRY)
 
 
 # ── Built-in v3 persona registry (the five superintelligent personas) ──
 
-SUPERINTELLIGENT_PERSONAS: Dict[str, Dict[str, Any]] = {
+SUPERINTELLIGENT_PERSONAS: dict[str, dict[str, Any]] = {
     "persona:scarlett-secretary": {
         "persona_id": "scarlett_secretary",
         "display_name": "Scarlett",
